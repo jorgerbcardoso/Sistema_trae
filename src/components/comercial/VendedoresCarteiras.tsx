@@ -12,6 +12,7 @@ import {
   Building2,
   UserSquare2,
   Info,
+  Settings,
 } from 'lucide-react';
 import { AdminLayout } from '../layouts/AdminLayout';
 import { Button } from '../ui/button';
@@ -108,6 +109,10 @@ interface Vendedor {
   login: string;
   nome: string;
   tele_venda: boolean;
+  com_vend_desc_pis_cofins: boolean;
+  com_vend_desc_icms: boolean;
+  com_vend_apenas_liq: boolean;
+  com_vend_apenas_entr: boolean;
   qtd_clientes: number;
   qtd_conquista: number;
   qtd_negociacao: number;
@@ -230,6 +235,9 @@ const PARAMS_COMISSAO_DISPLAY: {
   },
 ];
 
+/** Formulário do dialog de configurações individuais do vendedor. */
+type ConfigVendedorForm = ParametrosComissao & { tele_venda: boolean };
+
 function hojeBR(): string {
   return new Date().toLocaleDateString('pt-BR');
 }
@@ -333,7 +341,19 @@ export function VendedoresCarteiras() {
   const [totais, setTotais] = useState<TotaisVendedores | null>(null);
   const [busca, setBusca] = useState('');
   const [pagina, setPagina] = useState(1);
-  const [salvandoTeleVendas, setSalvandoTeleVendas] = useState<string | null>(null);
+  const [tvFiltro, setTvFiltro] = useState<'all' | 'S' | 'N'>('all');
+
+  // ============ CONFIGURAÇÕES DO VENDEDOR (DIALOG) ============
+  const [configOpen, setConfigOpen] = useState(false);
+  const [configVendedor, setConfigVendedor] = useState<Vendedor | null>(null);
+  const [configForm, setConfigForm] = useState<ConfigVendedorForm>({
+    tele_venda: false,
+    com_vend_desc_pis_cofins: false,
+    com_vend_desc_icms: false,
+    com_vend_apenas_liq: false,
+    com_vend_apenas_entr: false,
+  });
+  const [salvandoConfig, setSalvandoConfig] = useState(false);
 
   // ============ CARTEIRA (DIALOG) ============
   const [carteiraOpen, setCarteiraOpen] = useState(false);
@@ -359,7 +379,6 @@ export function VendedoresCarteiras() {
   type VendedorSortField =
     | 'login'
     | 'nome'
-    | 'tele_venda'
     | 'qtd_clientes'
     | 'qtd_conquista'
     | 'qtd_negociacao'
@@ -459,38 +478,39 @@ export function VendedoresCarteiras() {
   };
 
   // ============ AÇÕES ============
-  const alterarTeleVendas = async (vendedor: Vendedor, habilitado: boolean) => {
-    const teleVendaAnterior = vendedor.tele_venda;
-    setSalvandoTeleVendas(vendedor.login);
-    setVendedores((prev) =>
-      prev.map((v) => (v.login === vendedor.login ? { ...v, tele_venda: habilitado } : v))
-    );
+  const abrirConfig = (vendedor: Vendedor) => {
+    setConfigVendedor(vendedor);
+    setConfigForm({
+      tele_venda: vendedor.tele_venda,
+      com_vend_desc_pis_cofins: vendedor.com_vend_desc_pis_cofins,
+      com_vend_desc_icms: vendedor.com_vend_desc_icms,
+      com_vend_apenas_liq: vendedor.com_vend_apenas_liq,
+      com_vend_apenas_entr: vendedor.com_vend_apenas_entr,
+    });
+    setConfigOpen(true);
+  };
 
+  const salvarConfig = async () => {
+    if (!configVendedor) return;
+    setSalvandoConfig(true);
     try {
       const resp = await apiFetch(API, {
         method: 'POST',
         body: JSON.stringify({
-          action: 'update_tele_venda',
-          login: vendedor.login,
-          tele_venda: habilitado,
+          action: 'update_config',
+          login: configVendedor.login,
+          ...configForm,
         }),
       });
-      if (!resp?.success) {
-        setVendedores((prev) =>
-          prev.map((v) =>
-            v.login === vendedor.login ? { ...v, tele_venda: teleVendaAnterior } : v
-          )
-        );
-      }
-    } catch (e) {
-      console.error('Erro ao atualizar tele-vendas:', e);
+      if (!resp?.success) return;
       setVendedores((prev) =>
-        prev.map((v) =>
-          v.login === vendedor.login ? { ...v, tele_venda: teleVendaAnterior } : v
-        )
+        prev.map((v) => (v.login === configVendedor.login ? { ...v, ...configForm } : v))
       );
+      setConfigOpen(false);
+    } catch (e) {
+      console.error('Erro ao salvar configurações do vendedor:', e);
     } finally {
-      setSalvandoTeleVendas(null);
+      setSalvandoConfig(false);
     }
   };
 
@@ -638,11 +658,16 @@ export function VendedoresCarteiras() {
   // ============ DERIVADOS ============
   const vendedoresFiltrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    if (!termo) return vendedores;
-    return vendedores.filter(
-      (v) => v.login.toLowerCase().includes(termo) || v.nome.toLowerCase().includes(termo)
-    );
-  }, [vendedores, busca]);
+    return vendedores.filter((v) => {
+      const combinaTexto =
+        !termo ||
+        v.login.toLowerCase().includes(termo) ||
+        v.nome.toLowerCase().includes(termo);
+      const combinaTele =
+        tvFiltro === 'all' || (tvFiltro === 'S' ? v.tele_venda : !v.tele_venda);
+      return combinaTexto && combinaTele;
+    });
+  }, [vendedores, busca, tvFiltro]);
 
   const vendedoresOrdenados = useMemo(
     () => vendedorSort.sortData(vendedoresFiltrados),
@@ -797,6 +822,28 @@ export function VendedoresCarteiras() {
               </Button>
             )}
 
+            <div className="flex items-center gap-2 h-9">
+              <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                Tele-vendas:
+              </span>
+              <Select
+                value={tvFiltro}
+                onValueChange={(v) => {
+                  setTvFiltro(v as 'all' | 'S' | 'N');
+                  setPagina(1);
+                }}
+              >
+                <SelectTrigger className="h-9 w-[110px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Ambos</SelectItem>
+                  <SelectItem value="S">Sim</SelectItem>
+                  <SelectItem value="N">Não</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
             <div className="w-px h-6 bg-slate-200 dark:bg-slate-700 mx-1 hidden md:block" />
 
             <div className="relative flex-1 min-w-[240px]">
@@ -848,14 +895,6 @@ export function VendedoresCarteiras() {
                         onSort={vendedorSort.handleSort}
                         className="w-[18%] !px-2 !py-2 text-[11px] leading-tight"
                       />
-                      <SortableTableHeader
-                        field="tele_venda"
-                        label="Tele-vendas"
-                        currentSortField={vendedorSort.sortField}
-                        currentSortDirection={vendedorSort.sortDirection}
-                        onSort={vendedorSort.handleSort}
-                        className="w-[8%] !px-2 !py-2 text-[11px] leading-tight text-center [&>button]:mx-auto"
-                      />
                       {([
                         ['qtd_cadastrado', 'Cadastrados'],
                         ['qtd_prospeccao', 'Prospecção'],
@@ -881,14 +920,17 @@ export function VendedoresCarteiras() {
                         onSort={vendedorSort.handleSort}
                         className="w-[16%] !px-2 !py-2 text-[11px] leading-tight text-center [&>button]:mx-auto"
                       />
+                      <TableHead className="w-[8%] !px-2 !py-2 text-[11px] leading-tight text-center">
+                        Config.
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {vendedoresPagina.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={9} className="text-center text-slate-500 py-10">
-                          {busca
-                            ? 'Nenhum vendedor encontrado para essa busca.'
+                          {busca || tvFiltro !== 'all'
+                            ? 'Nenhum vendedor encontrado para os filtros aplicados.'
                             : 'Nenhum vendedor cadastrado. Clique em "Importar do TMS" para começar.'}
                         </TableCell>
                       </TableRow>
@@ -900,16 +942,6 @@ export function VendedoresCarteiras() {
                           </TableCell>
                           <TableCell className="p-2 font-medium truncate max-w-0" title={v.nome}>
                             {v.nome}
-                          </TableCell>
-                          <TableCell className="p-2 text-center">
-                            <Switch
-                              checked={v.tele_venda}
-                              onCheckedChange={(checked) => alterarTeleVendas(v, checked)}
-                              disabled={Boolean(salvandoTeleVendas)}
-                              aria-label={`Tele-vendas para ${v.nome}`}
-                              title={v.tele_venda ? 'Desativar tele-vendas' : 'Ativar tele-vendas'}
-                              className="scale-90"
-                            />
                           </TableCell>
                           {([
                             ['D', 'qtd_cadastrado', 'text-slate-600 dark:text-slate-300'],
@@ -943,6 +975,19 @@ export function VendedoresCarteiras() {
                               title="Ver todos os clientes da carteira"
                             >
                               {v.qtd_clientes}
+                            </Button>
+                          </TableCell>
+                          <TableCell className="p-2 text-center">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0 text-slate-500 hover:text-slate-800 dark:hover:text-slate-100"
+                              onClick={() => abrirConfig(v)}
+                              title="Configurações do vendedor"
+                              aria-label={`Configurações de ${v.nome}`}
+                            >
+                              <Settings className="w-4 h-4" />
                             </Button>
                           </TableCell>
                         </TableRow>
@@ -1011,6 +1056,88 @@ export function VendedoresCarteiras() {
           )}
         </CardContent>
       </Card>
+
+      {/* ================= DIALOG: CONFIGURAÇÕES DO VENDEDOR ================= */}
+      <Dialog
+        open={configOpen}
+        onOpenChange={(o) => {
+          if (!salvandoConfig) setConfigOpen(o);
+        }}
+      >
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-hidden !flex flex-col">
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              Configurações do vendedor
+              {configVendedor?.login && (
+                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 font-mono text-[11px]">
+                  {configVendedor.login}
+                </Badge>
+              )}
+            </DialogTitle>
+            <DialogDescription>{configVendedor?.nome ?? '—'}</DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-5">
+            <div className="flex items-start justify-between gap-4 rounded-md border border-border p-3">
+              <div className="min-w-0">
+                <div className="text-sm font-medium">Tele-vendas</div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  Marca o vendedor como tele-vendas (atendimento por telefone).
+                </div>
+              </div>
+              <Switch
+                checked={configForm.tele_venda}
+                onCheckedChange={(checked) =>
+                  setConfigForm((f) => ({ ...f, tele_venda: checked }))
+                }
+                disabled={salvandoConfig}
+                aria-label="Tele-vendas"
+              />
+            </div>
+
+            <div>
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Regras de comissão (base de cálculo)
+              </div>
+              <div className="space-y-2">
+                {PARAMS_COMISSAO_DISPLAY.map(({ key, label, title }) => (
+                  <div
+                    key={key}
+                    className="flex items-start justify-between gap-4 rounded-md border border-border p-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium">{label}</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">{title}</div>
+                    </div>
+                    <Switch
+                      checked={configForm[key]}
+                      onCheckedChange={(checked) =>
+                        setConfigForm((f) => ({ ...f, [key]: checked }))
+                      }
+                      disabled={salvandoConfig}
+                      aria-label={label}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex items-center justify-end gap-2 pt-4">
+            <Button
+              variant="outline"
+              onClick={() => setConfigOpen(false)}
+              disabled={salvandoConfig}
+            >
+              Cancelar
+            </Button>
+            <Button onClick={salvarConfig} disabled={salvandoConfig} className="gap-2">
+              {salvandoConfig && <Loader2 className="w-4 h-4 animate-spin" />}
+              Salvar
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* ================= DIALOG: CARTEIRA ================= */}
       <Dialog open={carteiraOpen} onOpenChange={setCarteiraOpen}>

@@ -4,7 +4,7 @@
  * API: COMERCIAL - VENDEDORES E CARTEIRAS
  * ============================================
  * Tabelas:
- * - [dominio]_vendedor          (login, nome, tele_vendas)
+ * - [dominio]_vendedor          (login, nome, tele_vendas, com_vend_*)
  * - [dominio]_vendedor_cliente  (login, cnpj, status, data_status,
  *                                perc_conquista, data_ini_conquista, data_fin_conquista,
  *                                perc_manutencao, data_ini_manutencao, data_fin_manutencao,
@@ -20,7 +20,9 @@
  * POST (JSON)
  * - { action: 'update_status', login, cnpj, status }
  * - { action: 'update_comissao', login, cnpj, perc_*, data_ini_*, data_fin_* }
- * - { action: 'update_tele_venda', login, tele_venda }
+ * - { action: 'update_config', login, tele_venda, com_vend_desc_pis_cofins,
+ *                              com_vend_desc_icms, com_vend_apenas_liq,
+ *                              com_vend_apenas_entr }
  * - { action: 'importar' }
  *
  * Status do vínculo vendedor x cliente:
@@ -122,6 +124,25 @@ function crmGarantirColunasComissao(string $tabela): void {
     }
 }
 
+/**
+ * Garante as colunas de regras de comissionamento por vendedor na tabela
+ * [dominio]_vendedor. Espelham os parâmetros globais de [dominio]_emp_param,
+ * permitindo que cada vendedor tenha a sua própria base de cálculo.
+ */
+function crmGarantirColunasComissaoVendedor(string $tabela): void {
+    $colunas = [
+        'com_vend_desc_pis_cofins' => 'BOOLEAN DEFAULT FALSE',
+        'com_vend_desc_icms'       => 'BOOLEAN DEFAULT FALSE',
+        'com_vend_apenas_liq'      => 'BOOLEAN DEFAULT FALSE',
+        'com_vend_apenas_entr'     => 'BOOLEAN DEFAULT FALSE',
+    ];
+    foreach ($colunas as $coluna => $tipo) {
+        if (!crmColunaExiste($tabela, $coluna)) {
+            sql("ALTER TABLE {$tabela} ADD COLUMN {$coluna} {$tipo}");
+        }
+    }
+}
+
 function crmNormalizarPercentual($valor): ?float {
     if ($valor === null) {
         return null;
@@ -205,6 +226,7 @@ try {
     }
     crmGarantirColunasStatus($tblVendedorCliente);
     crmGarantirColunasComissao($tblVendedorCliente);
+    crmGarantirColunasComissaoVendedor($tblVendedor);
 
     if ($method === 'GET') {
         switch ($action) {
@@ -232,8 +254,8 @@ try {
             crmAtualizarStatus($tblVendedorCliente, $data, $STATUS);
         } elseif ($postAction === 'update_comissao') {
             crmAtualizarComissao($tblVendedorCliente, $data);
-        } elseif ($postAction === 'update_tele_venda') {
-            crmAtualizarTeleVenda($tblVendedor, $data);
+        } elseif ($postAction === 'update_config') {
+            crmAtualizarConfigVendedor($tblVendedor, $data);
         } elseif ($postAction === 'importar') {
             crmImportar();
         } else {
@@ -265,6 +287,10 @@ function crmListarVendedores(string $tblVendedor, string $tblVendedorCliente, ar
             v.login,
             v.nome,
             v.tele_vendas,
+            COALESCE(v.com_vend_desc_pis_cofins, FALSE) AS com_vend_desc_pis_cofins,
+            COALESCE(v.com_vend_desc_icms, FALSE)       AS com_vend_desc_icms,
+            COALESCE(v.com_vend_apenas_liq, FALSE)      AS com_vend_apenas_liq,
+            COALESCE(v.com_vend_apenas_entr, FALSE)     AS com_vend_apenas_entr,
             COUNT(DISTINCT vc.cnpj)::int AS qtd_clientes,
             COUNT(DISTINCT CASE WHEN {$colStatus} = 'C' THEN vc.cnpj END)::int AS qtd_conquista,
             COUNT(DISTINCT CASE WHEN {$colStatus} = 'N' THEN vc.cnpj END)::int AS qtd_negociacao,
@@ -273,7 +299,9 @@ function crmListarVendedores(string $tblVendedor, string $tblVendedorCliente, ar
             COUNT(DISTINCT CASE WHEN {$colStatus} = 'D' OR {$colStatus} IS NULL OR {$colStatus} = '' THEN vc.cnpj END)::int AS qtd_cadastrado
         FROM {$tblVendedor} v
         LEFT JOIN {$tblVendedorCliente} vc ON LOWER(vc.login) = LOWER(v.login)
-        GROUP BY v.login, v.nome, v.tele_vendas
+        GROUP BY v.login, v.nome, v.tele_vendas,
+                 v.com_vend_desc_pis_cofins, v.com_vend_desc_icms,
+                 v.com_vend_apenas_liq, v.com_vend_apenas_entr
         ORDER BY v.nome
     ";
 
@@ -298,6 +326,10 @@ function crmListarVendedores(string $tblVendedor, string $tblVendedorCliente, ar
             'login'          => $row['login'],
             'nome'           => $row['nome'],
             'tele_venda'     => pgBoolToPHP($row['tele_vendas']),
+            'com_vend_desc_pis_cofins' => pgBoolToPHP($row['com_vend_desc_pis_cofins']),
+            'com_vend_desc_icms'       => pgBoolToPHP($row['com_vend_desc_icms']),
+            'com_vend_apenas_liq'      => pgBoolToPHP($row['com_vend_apenas_liq']),
+            'com_vend_apenas_entr'     => pgBoolToPHP($row['com_vend_apenas_entr']),
             'qtd_clientes'   => (int)$row['qtd_clientes'],
             'qtd_conquista'  => (int)$row['qtd_conquista'],
             'qtd_negociacao' => (int)$row['qtd_negociacao'],
@@ -647,34 +679,53 @@ function crmAtualizarComissao(string $tblVendedorCliente, array $data): void {
 }
 
 /**
- * Atualiza a configuração de tele-vendas do vendedor.
+ * Atualiza a configuração do vendedor: flag de tele-vendas e as regras de
+ * comissionamento (base de cálculo) individuais do vendedor.
  */
-function crmAtualizarTeleVenda(string $tblVendedor, array $data): void {
+function crmAtualizarConfigVendedor(string $tblVendedor, array $data): void {
     $login = trim((string)($data['login'] ?? ''));
+    if ($login === '') {
+        msg('Vendedor é obrigatório', 'error', 400);
+    }
+
     $teleVenda = filter_var(
         $data['tele_venda'] ?? null,
         FILTER_VALIDATE_BOOLEAN,
         FILTER_NULL_ON_FAILURE
     );
+    if ($teleVenda === null) {
+        msg('Configuração de tele-vendas inválida', 'error', 400);
+    }
 
-    if ($login === '' || $teleVenda === null) {
-        msg('Vendedor e configuração de tele-vendas são obrigatórios', 'error', 400);
+    $flags = [];
+    foreach (['com_vend_desc_pis_cofins', 'com_vend_desc_icms', 'com_vend_apenas_liq', 'com_vend_apenas_entr'] as $campo) {
+        $bruto = filter_var($data[$campo] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $flags[$campo] = $bruto ? 'true' : 'false';
     }
 
     $result = sql(
-        "UPDATE {$tblVendedor} SET tele_vendas = $1 WHERE LOWER(login) = LOWER($2)",
-        [$teleVenda ? 'true' : 'false', $login]
+        "UPDATE {$tblVendedor}
+            SET tele_vendas = $1,
+                com_vend_desc_pis_cofins = $2,
+                com_vend_desc_icms       = $3,
+                com_vend_apenas_liq      = $4,
+                com_vend_apenas_entr     = $5
+          WHERE LOWER(login) = LOWER($6)",
+        [
+            $teleVenda ? 'true' : 'false',
+            $flags['com_vend_desc_pis_cofins'],
+            $flags['com_vend_desc_icms'],
+            $flags['com_vend_apenas_liq'],
+            $flags['com_vend_apenas_entr'],
+            $login,
+        ]
     );
 
     if (!$result) {
-        msg('Erro ao atualizar tele-vendas', 'error', 500);
+        msg('Erro ao salvar as configurações do vendedor', 'error', 500);
     }
 
-    if (pg_affected_rows($result) === 0) {
-        msg('Vendedor não encontrado', 'error', 404);
-    }
-
-    msg('Configuração de tele-vendas atualizada', 'success');
+    msg('Configurações do vendedor atualizadas', 'success');
 }
 
 /**

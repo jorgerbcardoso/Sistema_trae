@@ -20,7 +20,10 @@ import {
   Calculator,
   Calendar,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  FileSpreadsheet,
   Filter,
   Gauge,
   Info,
@@ -64,6 +67,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs';
 
 /**
  * ================================================================
@@ -231,6 +235,7 @@ interface RankingItem {
   ctes: number;
   clientes_ativos: number;
   frete: number;
+  base_calculo: number;
   comissao: number;
   pct: number;
 }
@@ -260,6 +265,42 @@ interface Parametros {
   apenas_liq: boolean;
   apenas_entr: boolean;
 }
+/** Linha do "Mapa de comissionamento" — totais por vendedor. */
+interface ComissaoVendedor {
+  login: string;
+  nome: string;
+  ctes: number;
+  frete: number;
+  base_calculo: number;
+  comissao: number;
+}
+/** CT-e que compõe a comissão de um vendedor. */
+interface ComissaoCte {
+  seq_cte: number;
+  ser_cte: string;
+  nro_cte: number;
+  tp_documento: string;
+  login: string;
+  cliente_nome: string;
+  nf: string;
+  data_emissao: string;
+  data_entrega: string;
+  data_liquidacao: string;
+  peso_real: number;
+  vlr_merc: number;
+  vlr_frete: number;
+  base_calculo: number;
+  perc_com: number | null;
+  comissao: number;
+}
+interface TotaisComissao {
+  ctes: number;
+  frete: number;
+  base_calculo: number;
+  comissao: number;
+  peso: number;
+  merc: number;
+}
 interface BiData {
   success: boolean;
   visao: 'grupos' | 'clientes';
@@ -269,6 +310,7 @@ interface BiData {
   funil: FunilItem[];
   evolucao: EvolucaoItem[];
   ranking: RankingItem[];
+  comissao_vendedores?: ComissaoVendedor[];
   top_clientes: TopCliente[];
   por_uf: UfItem[];
   por_tp_frete: TpFreteItem[];
@@ -280,6 +322,7 @@ interface Filtros {
   fim: string;
   login: string;
   tpFrete: string;
+  tv: string;
 }
 
 interface CteRow {
@@ -610,6 +653,7 @@ export function BIComercial() {
     fim: ymd(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0)),
     login: '',
     tpFrete: 'TODOS',
+    tv: 'TODOS',
   }));
   const [aplicado, setAplicado] = useState<Filtros>(filtros);
   const [dados, setDados] = useState<BiData | null>(null);
@@ -617,6 +661,30 @@ export function BIComercial() {
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [visao, setVisao] = useState<'grupos' | 'clientes'>('grupos');
   const mapaRef = useRef<HTMLDivElement>(null);
+  const [aba, setAba] = useState<'indicadores' | 'comissao'>('indicadores');
+
+  // ---------- Mapa de comissionamento (tabela de vendedores) ----------
+  const [comSort, setComSort] = useState<{
+    key: keyof ComissaoVendedor;
+    dir: 'asc' | 'desc';
+  }>({ key: 'comissao', dir: 'desc' });
+  const [comPagina, setComPagina] = useState(1);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportando, setExportando] = useState<'sintetica' | 'analitica' | null>(null);
+
+  // ---------- Dialog de CT-es da comissão ----------
+  const [comCteOpen, setComCteOpen] = useState(false);
+  const [comCteLoading, setComCteLoading] = useState(false);
+  const [comCteTitulo, setComCteTitulo] = useState('');
+  const [comCteRows, setComCteRows] = useState<ComissaoCte[]>([]);
+  const [comCteTotais, setComCteTotais] = useState<TotaisComissao>({
+    ctes: 0,
+    frete: 0,
+    base_calculo: 0,
+    comissao: 0,
+    peso: 0,
+    merc: 0,
+  });
 
   // ---------- Drill-down (lista de CT-es) ----------
   const [drillOpen, setDrillOpen] = useState(false);
@@ -637,7 +705,8 @@ export function BIComercial() {
     filtros.ini !== aplicado.ini ||
     filtros.fim !== aplicado.fim ||
     filtros.login !== aplicado.login ||
-    filtros.tpFrete !== aplicado.tpFrete;
+    filtros.tpFrete !== aplicado.tpFrete ||
+    filtros.tv !== aplicado.tv;
 
   const isDark = theme === 'dark';
 
@@ -650,6 +719,7 @@ export function BIComercial() {
         fim: f.fim,
         login: f.login || '',
         tp_frete: f.tpFrete === 'TODOS' ? '' : f.tpFrete,
+        tv: f.tv === 'TODOS' ? '' : f.tv,
         groupBy: visao,
       });
       const res = await apiFetch(`${API}?${qs.toString()}`);
@@ -667,6 +737,7 @@ export function BIComercial() {
 
   useEffect(() => {
     carregar(aplicado);
+    setComPagina(1);
   }, [aplicado, carregar]);
 
   const aplicar = () => setAplicado(filtros);
@@ -710,6 +781,7 @@ export function BIComercial() {
           fim: aplicado.fim,
           login: aplicado.login || '',
           tp_frete: aplicado.tpFrete === 'TODOS' ? '' : aplicado.tpFrete,
+          tv: aplicado.tv === 'TODOS' ? '' : aplicado.tv,
           groupBy: visao,
           f,
           v: v || '',
@@ -894,6 +966,142 @@ export function BIComercial() {
     URL.revokeObjectURL(url);
   };
 
+  // ============ MAPA DE COMISSIONAMENTO ============
+  const COM_PER_PAGE = 50;
+
+  const comVendedores = dados?.comissao_vendedores ?? [];
+
+  const comOrdenados = useMemo(() => {
+    const mul = comSort.dir === 'asc' ? 1 : -1;
+    const copy = [...comVendedores];
+    copy.sort((a, b) => {
+      const k = comSort.key;
+      if (k === 'login' || k === 'nome') {
+        return String(a[k] ?? '').localeCompare(String(b[k] ?? ''), 'pt-BR') * mul;
+      }
+      return ((Number(a[k]) || 0) - (Number(b[k]) || 0)) * mul;
+    });
+    return copy;
+  }, [comVendedores, comSort]);
+
+  const comTotalPaginas = Math.max(1, Math.ceil(comOrdenados.length / COM_PER_PAGE));
+  const comInicio = (comPagina - 1) * COM_PER_PAGE;
+  const comPaginaRows = comOrdenados.slice(comInicio, comInicio + COM_PER_PAGE);
+
+  const comTotais = useMemo(() => {
+    return comVendedores.reduce(
+      (acc, v) => {
+        acc.ctes += Number(v.ctes) || 0;
+        acc.frete += Number(v.frete) || 0;
+        acc.base_calculo += Number(v.base_calculo) || 0;
+        acc.comissao += Number(v.comissao) || 0;
+        return acc;
+      },
+      { ctes: 0, frete: 0, base_calculo: 0, comissao: 0 }
+    );
+  }, [comVendedores]);
+
+  const comToggleSort = (key: keyof ComissaoVendedor, defaultDir: 'asc' | 'desc' = 'desc') =>
+    setComSort((s) => ({
+      key,
+      dir: s.key === key ? (s.dir === 'asc' ? 'desc' : 'asc') : defaultDir,
+    }));
+
+  const comSortArrow = (key: keyof ComissaoVendedor) =>
+    comSort.key === key ? (comSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+
+  // Abre o dialog com os CT-es que compõem a comissão. Sem `login`, totaliza
+  // todos os vendedores respeitando o filtro de vendedor do topo, quando houver.
+  const abrirComissaoCtes = useCallback(
+    async (login: string | null, nome: string) => {
+      const loginParam = login ?? aplicado.login ?? '';
+      setComCteOpen(true);
+      setComCteTitulo(
+        loginParam
+          ? `Comissão — ${nome || loginParam}`
+          : 'Comissão — todos os vendedores'
+      );
+      setComCteRows([]);
+      setComCteLoading(true);
+      try {
+        const qs = new URLSearchParams({
+          action: 'comissao_ctes',
+          ini: aplicado.ini,
+          fim: aplicado.fim,
+          login: loginParam,
+          tp_frete: aplicado.tpFrete === 'TODOS' ? '' : aplicado.tpFrete,
+          tv: aplicado.tv === 'TODOS' ? '' : aplicado.tv,
+        });
+        const res = await apiFetch(`${API}?${qs.toString()}`);
+        if (!res || res.success === false || !Array.isArray(res.ctes)) {
+          throw new Error(res?.message || 'Falha ao carregar os CT-es da comissão.');
+        }
+        setComCteRows((res.ctes as ComissaoCte[]) || []);
+        setComCteTotais(res.total || { ctes: 0, frete: 0, base_calculo: 0, comissao: 0, peso: 0, merc: 0 });
+      } catch (err: any) {
+        toast.error(err?.message || 'Erro ao carregar os CT-es da comissão.');
+        setComCteRows([]);
+      } finally {
+        setComCteLoading(false);
+      }
+    },
+    [aplicado]
+  );
+
+  const exportarComissao = async (tipo: 'sintetica' | 'analitica') => {
+    setExportando(tipo);
+    try {
+      const token = localStorage.getItem('token') || localStorage.getItem('auth_token');
+      const resp = await fetch(
+        `${ENVIRONMENT.apiBaseUrl}/comercial/exportar_comissao_excel.php`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            ini: aplicado.ini,
+            fim: aplicado.fim,
+            login: aplicado.login || '',
+            tp_frete: aplicado.tpFrete === 'TODOS' ? '' : aplicado.tpFrete,
+            tv: aplicado.tv === 'TODOS' ? '' : aplicado.tv,
+            tipo,
+          }),
+        }
+      );
+
+      const contentType = resp.headers.get('content-type') || '';
+      if (!resp.ok || !contentType.includes('spreadsheet')) {
+        let mensagem = 'Falha ao gerar a planilha.';
+        try {
+          const json = await resp.json();
+          if (json?.message) mensagem = json.message;
+        } catch {
+          /* resposta sem JSON */
+        }
+        toast.error(mensagem);
+        return;
+      }
+
+      const blob = await resp.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `comissao_${tipo}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('Planilha gerada');
+      setExportOpen(false);
+    } catch (e: any) {
+      toast.error('Erro ao gerar a planilha', { description: e?.message || 'Falha inesperada.' });
+    } finally {
+      setExportando(null);
+    }
+  };
+
   // ============ DADOS ============
   const kpis = dados?.kpis;
   const ranking = dados?.ranking ?? [];
@@ -961,28 +1169,30 @@ export function BIComercial() {
                 </Button>
               ))}
               <div className="flex-1" />
-              <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-1 gap-1 shrink-0">
-                <button
-                  onClick={() => setVisao('grupos')}
-                  className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                    visao === 'grupos'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                >
-                  Grupos
-                </button>
-                <button
-                  onClick={() => setVisao('clientes')}
-                  className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                    visao === 'clientes'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                >
-                  Clientes
-                </button>
-              </div>
+              {aba === 'indicadores' && (
+                <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-1 gap-1 shrink-0">
+                  <button
+                    onClick={() => setVisao('grupos')}
+                    className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                      visao === 'grupos'
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Grupos
+                  </button>
+                  <button
+                    onClick={() => setVisao('clientes')}
+                    className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                      visao === 'clientes'
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    Clientes
+                  </button>
+                </div>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -1049,13 +1259,29 @@ export function BIComercial() {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Tele-vendas</Label>
+                  <Select
+                    value={filtros.tv}
+                    onValueChange={(v) => setFiltros((p) => ({ ...p, tv: v }))}
+                  >
+                    <SelectTrigger className="h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="TODOS">Ambos</SelectItem>
+                      <SelectItem value="S">Sim</SelectItem>
+                      <SelectItem value="N">Não</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             )}
 
             {dados?.parametros && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                 <span className="text-[11px] uppercase tracking-wide text-muted-foreground mr-1">
-                  Base de comissão
+                  Base de comissão (padrão empresa)
                 </span>
                 <Badge variant="outline" className="text-[10px] font-normal">
                   {dados.parametros.desc_icms ? 'Frete − ICMS' : 'Frete bruto'}
@@ -1074,6 +1300,19 @@ export function BIComercial() {
           </CardContent>
         </Card>
 
+        {/* ================= ABAS ================= */}
+        <Tabs
+          value={aba}
+          onValueChange={(v) => setAba(v as 'indicadores' | 'comissao')}
+          className="space-y-4"
+        >
+          <TabsList>
+            <TabsTrigger value="indicadores">Indicadores</TabsTrigger>
+            <TabsTrigger value="comissao">Mapa de comissionamento</TabsTrigger>
+          </TabsList>
+
+          {/* ================= ABA 1: INDICADORES ================= */}
+          <TabsContent value="indicadores" className="space-y-4 mt-0">
         {loading && !dados ? (
           <div className="flex items-center justify-center py-24 text-muted-foreground">
             <Loader2 className="w-5 h-5 mr-2 animate-spin" /> Carregando indicadores...
@@ -1549,6 +1788,201 @@ export function BIComercial() {
             </div>
           </>
         )}
+          </TabsContent>
+
+          {/* ================= ABA 2: MAPA DE COMISSIONAMENTO ================= */}
+          <TabsContent value="comissao" className="space-y-4 mt-0">
+            {loading && !dados ? (
+              <div className="flex items-center justify-center py-24 text-muted-foreground">
+                <Loader2 className="w-5 h-5 mr-2 animate-spin" /> Carregando comissões...
+              </div>
+            ) : !dados ? (
+              <Card>
+                <CardContent className="py-16 text-center text-muted-foreground">
+                  Não foi possível carregar as comissões do período selecionado.
+                </CardContent>
+              </Card>
+            ) : (
+              <Card className="border-border/60 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
+                  <div className="flex items-center gap-2">
+                    <Calculator className="w-4 h-4 text-primary" />
+                    <h3 className="text-sm font-semibold text-foreground">Mapa de Comissionamento</h3>
+                    <Badge variant="outline" className="text-[10px]">
+                      {fmtNum(comOrdenados.length)} vendedores
+                    </Badge>
+                  </div>
+                  <Button
+                    size="sm"
+                    className="h-8 gap-2"
+                    onClick={() => setExportOpen(true)}
+                    disabled={comOrdenados.length === 0}
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    Exportar Excel
+                  </Button>
+                </div>
+                <CardContent className="pt-3">
+                  <div className="mb-3 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
+                    <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                    <span>
+                      Clique na linha de um vendedor — ou na linha de totalização — para ver os CT-es que
+                      compõem a comissão.
+                    </span>
+                  </div>
+
+                  {comOrdenados.length === 0 ? (
+                    <p className="py-12 text-center text-sm text-muted-foreground">
+                      Nenhuma comissão no período para os filtros selecionados.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="rounded-lg border border-border/60 overflow-hidden">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-sm table-fixed">
+                            <thead className="bg-muted/50 border-b border-border/60">
+                              <tr className="text-xs font-semibold text-muted-foreground">
+                                <th className="px-3 py-2 text-left w-[18%]">
+                                  <button
+                                    className="hover:text-foreground transition-colors"
+                                    onClick={() => comToggleSort('login', 'asc')}
+                                  >
+                                    Login{comSortArrow('login')}
+                                  </button>
+                                </th>
+                                <th className="px-3 py-2 text-left w-[32%]">
+                                  <button
+                                    className="hover:text-foreground transition-colors"
+                                    onClick={() => comToggleSort('nome', 'asc')}
+                                  >
+                                    Nome{comSortArrow('nome')}
+                                  </button>
+                                </th>
+                                <th className="px-3 py-2 text-right w-[10%]">
+                                  <button
+                                    className="hover:text-foreground transition-colors"
+                                    onClick={() => comToggleSort('ctes', 'desc')}
+                                  >
+                                    Qtde CT-es{comSortArrow('ctes')}
+                                  </button>
+                                </th>
+                                <th className="px-3 py-2 text-right w-[14%]">
+                                  <button
+                                    className="hover:text-foreground transition-colors"
+                                    onClick={() => comToggleSort('frete', 'desc')}
+                                  >
+                                    Frete Total (R$){comSortArrow('frete')}
+                                  </button>
+                                </th>
+                                <th className="px-3 py-2 text-right w-[14%]">
+                                  <button
+                                    className="hover:text-foreground transition-colors"
+                                    onClick={() => comToggleSort('base_calculo', 'desc')}
+                                  >
+                                    Base de Cálculo (R$){comSortArrow('base_calculo')}
+                                  </button>
+                                </th>
+                                <th className="px-3 py-2 text-right w-[12%]">
+                                  <button
+                                    className="hover:text-foreground transition-colors"
+                                    onClick={() => comToggleSort('comissao', 'desc')}
+                                  >
+                                    Comissão{comSortArrow('comissao')}
+                                  </button>
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/60">
+                              {comPaginaRows.map((v) => (
+                                <tr
+                                  key={v.login}
+                                  className="cursor-pointer hover:bg-accent/40 transition-colors"
+                                  onClick={() => abrirComissaoCtes(v.login, v.nome)}
+                                >
+                                  <td className="px-3 py-2 font-mono text-xs text-foreground truncate">
+                                    {v.login}
+                                  </td>
+                                  <td className="px-3 py-2 text-foreground truncate">{v.nome || '—'}</td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">
+                                    {fmtNum(v.ctes)}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">
+                                    {fmtBRL(v.frete)}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums text-foreground">
+                                    {fmtBRL(v.base_calculo)}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                                    {fmtBRL(v.comissao)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                            <tfoot>
+                              <tr
+                                className="cursor-pointer border-t-2 border-border bg-muted/60 hover:bg-accent/50 transition-colors text-xs font-bold text-foreground"
+                                onClick={() => abrirComissaoCtes(null, 'Todos os vendedores')}
+                              >
+                                <td className="px-3 py-2" colSpan={2}>
+                                  TOTAL · {fmtNum(comOrdenados.length)} vendedores
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                  {fmtNum(comTotais.ctes)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                  {fmtBRL(comTotais.frete)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                  {fmtBRL(comTotais.base_calculo)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                                  {fmtBRL(comTotais.comissao)}
+                                </td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      </div>
+
+                      {comTotalPaginas > 1 && (
+                        <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <span>
+                            {comInicio + 1}–
+                            {Math.min(comInicio + COM_PER_PAGE, comOrdenados.length)} de{' '}
+                            {fmtNum(comOrdenados.length)}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 gap-1"
+                              disabled={comPagina <= 1}
+                              onClick={() => setComPagina((p) => Math.max(1, p - 1))}
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" /> Anterior
+                            </Button>
+                            <span>
+                              Página {comPagina} / {comTotalPaginas}
+                            </span>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 gap-1"
+                              disabled={comPagina >= comTotalPaginas}
+                              onClick={() => setComPagina((p) => Math.min(comTotalPaginas, p + 1))}
+                            >
+                              Próxima <ChevronRight className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+        </Tabs>
       </div>
 
       {/* ================= DIALOG: LISTA DE CT-es (drill-down) ================= */}
@@ -1762,6 +2196,189 @@ export function BIComercial() {
                 </div>
               )}
             </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ================= DIALOG: CT-es DA COMISSÃO ================= */}
+      <Dialog open={comCteOpen} onOpenChange={setComCteOpen}>
+        <DialogContent className="max-w-7xl w-[95vw] h-[85vh] flex flex-col overflow-hidden bg-white dark:bg-slate-900">
+          <DialogHeader className="shrink-0 pr-16">
+            <div className="min-w-0">
+              <DialogTitle className="text-slate-900 dark:text-slate-100 truncate">
+                {comCteTitulo || 'CT-es da comissão'}
+              </DialogTitle>
+              <DialogDescription className="text-slate-600 dark:text-slate-400">
+                Documentos que compõem a comissão. Ordenados por cliente e CT-e.
+              </DialogDescription>
+            </div>
+          </DialogHeader>
+
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 flex-1 min-h-0 overflow-hidden flex flex-col">
+              <div className="flex-1 min-h-0 overflow-auto relative">
+                {comCteLoading ? (
+                  <div className="flex items-center justify-center py-20 text-slate-500 dark:text-slate-400">
+                    <Loader2 className="w-5 h-5 mr-2 animate-spin" /> Carregando CT-es...
+                  </div>
+                ) : comCteRows.length === 0 ? (
+                  <div className="flex items-center justify-center py-20 text-slate-400 dark:text-slate-500">
+                    Nenhum CT-e encontrado para os filtros selecionados.
+                  </div>
+                ) : (
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10">
+                      <tr className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        <th className="px-3 py-2 text-left whitespace-nowrap">Cliente</th>
+                        <th className="px-3 py-2 text-left whitespace-nowrap">CT-e</th>
+                        <th className="px-3 py-2 text-left whitespace-nowrap">NF</th>
+                        <th className="px-3 py-2 text-left whitespace-nowrap">Emissão</th>
+                        <th className="px-3 py-2 text-left whitespace-nowrap">Entrega</th>
+                        <th className="px-3 py-2 text-left whitespace-nowrap">Liquidação</th>
+                        <th className="px-3 py-2 text-right whitespace-nowrap">Peso (Kg)</th>
+                        <th className="px-3 py-2 text-right whitespace-nowrap">Vlr. NF (R$)</th>
+                        <th className="px-3 py-2 text-right whitespace-nowrap">Frete (R$)</th>
+                        <th className="px-3 py-2 text-right whitespace-nowrap">Base Calc. (R$)</th>
+                        <th className="px-3 py-2 text-right whitespace-nowrap">Perc. Com.</th>
+                        <th className="px-3 py-2 text-right whitespace-nowrap">Vlr. Com.</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {comCteRows.map((r) => (
+                        <tr
+                          key={r.seq_cte}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                        >
+                          <td className="px-3 py-2 text-slate-800 dark:text-slate-200 truncate max-w-[240px]">
+                            {r.cliente_nome || '—'}
+                          </td>
+                          <td className="px-3 py-2 font-mono whitespace-nowrap text-slate-800 dark:text-slate-200">
+                            {fmtCte(r.ser_cte, r.nro_cte)}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                            {r.nf || '—'}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">
+                            {fmtDateShort(r.data_emissao) || '—'}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">
+                            {fmtDateShort(r.data_entrega) || '—'}
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">
+                            {fmtDateShort(r.data_liquidacao) || '—'}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                            {fmtPeso(r.peso_real)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                            {fmtBRL(r.vlr_merc)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                            {fmtBRL(r.vlr_frete)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                            {fmtBRL(r.base_calculo)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-400">
+                            {r.perc_com == null ? '—' : fmtPct(r.perc_com)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400">
+                            {fmtBRL(r.comissao)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              {!comCteLoading && comCteRows.length > 0 && (
+                <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <tbody>
+                      <tr className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          TOTAL · {fmtNum(comCteTotais.ctes)} CT-es
+                        </td>
+                        <td className="px-3 py-2" colSpan={5} />
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                          {fmtPeso(comCteTotais.peso)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                          {fmtBRL(comCteTotais.merc)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                          {fmtBRL(comCteTotais.frete)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                          {fmtBRL(comCteTotais.base_calculo)}
+                        </td>
+                        <td className="px-3 py-2" />
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-emerald-600 dark:text-emerald-400">
+                          {fmtBRL(comCteTotais.comissao)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ================= DIALOG: EXPORTAR COMISSÃO ================= */}
+      <Dialog
+        open={exportOpen}
+        onOpenChange={(o) => {
+          if (!exportando) setExportOpen(o);
+        }}
+      >
+        <DialogContent className="max-w-md bg-white dark:bg-slate-900">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900 dark:text-slate-100">
+              Exportar planilha de comissão
+            </DialogTitle>
+            <DialogDescription className="text-slate-600 dark:text-slate-400">
+              Escolha o formato da planilha Excel. As comissões respeitam os filtros aplicados.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <button
+              type="button"
+              disabled={!!exportando}
+              onClick={() => exportarComissao('sintetica')}
+              className="flex flex-col items-start gap-1 rounded-lg border border-border/70 p-3 text-left transition-colors hover:border-primary hover:bg-accent/40 disabled:opacity-60"
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                {exportando === 'sintetica' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4 text-primary" />
+                )}
+                Sintética
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Uma aba com os totais por vendedor.
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={!!exportando}
+              onClick={() => exportarComissao('analitica')}
+              className="flex flex-col items-start gap-1 rounded-lg border border-border/70 p-3 text-left transition-colors hover:border-primary hover:bg-accent/40 disabled:opacity-60"
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                {exportando === 'analitica' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4 text-primary" />
+                )}
+                Analítica
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Uma aba por vendedor com os CT-es da comissão.
+              </span>
+            </button>
           </div>
         </DialogContent>
       </Dialog>

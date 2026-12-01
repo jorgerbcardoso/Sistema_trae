@@ -9,20 +9,28 @@
  * O "dono" do negócio é o CNPJ PAGADOR do CT-e (cte.cnpj_pag), que é cruzado
  * com o CNPJ do vínculo vendedor x cliente.
  *
- * GET
+ * GET (ação padrão → indicadores do painel)
  * - ini=YYYY-MM-DD   (início do período, padrão = 1º dia do mês atual)
  * - fim=YYYY-MM-DD   (fim do período,    padrão = último dia do mês atual)
  * - login=xxxx       (opcional: filtra por vendedor)
  * - tp_frete=C|F     (opcional: CIF / FOB)
+ * - tv=S|N           (opcional: filtra vendedores de tele-vendas)
+ * - groupBy=clientes|grupos
+ *
+ * GET action=comissao_ctes
+ * - login=xxxx       (opcional: comissão de um vendedor específico)
+ *   Devolve os CT-es que compõem a comissão (ordenados por cliente, depois CT-e).
  *
  * Estimativa de comissão:
  *   Aplica o percentual do período vigente (Conquista / Manutenção / Manutenção 2,
- *   conforme a data de emissão do CT-e) sobre o frete líquido. O frete líquido
- *   respeita os parâmetros globais da empresa ([dominio]_emp_param):
+ *   conforme a data de emissão do CT-e) sobre o frete líquido. A base de cálculo é
+ *   definida INDIVIDUALMENTE por vendedor ([dominio]_vendedor):
  *     - com_vend_desc_icms        → desconta vlr_icms
  *     - com_vend_desc_pis_cofins  → desconta vlr_pis_cofins
  *     - com_vend_apenas_liq       → só CT-es liquidados ([dominio]_cte_liq)
  *     - com_vend_apenas_entr      → só CT-es entregues (data_entrega não nula)
+ *   As mesmas colunas em [dominio]_emp_param são apenas o padrão da empresa,
+ *   usadas na importação de novos vendedores.
  * ============================================
  */
 
@@ -72,6 +80,7 @@ $ini   = trim((string)($_GET['ini'] ?? ''));
 $fim   = trim((string)($_GET['fim'] ?? ''));
 $login = trim((string)($_GET['login'] ?? ''));
 $tpFreteIn = strtoupper(trim((string)($_GET['tp_frete'] ?? '')));
+$tvIn = strtoupper(trim((string)($_GET['tv'] ?? '')));
 
 $isDate = function (string $s): bool {
     return (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $s);
@@ -89,15 +98,18 @@ $dias = (int)((strtotime($fim) - strtotime($ini)) / 86400) + 1;
 $granularidade = $dias <= 62 ? 'dia' : 'mes';
 
 // ============================================
-// PARÂMETROS GLOBAIS DE COMISSÃO
+// PARÂMETROS DE COMISSÃO
 // ============================================
-$descIcms   = false;
-$descPis    = false;
-$apenasLiq  = false;
-$apenasEntr = false;
+// A base de cálculo é definida INDIVIDUALMENTE por vendedor ([dominio]_vendedor).
+// As colunas de [dominio]_emp_param são tratadas apenas como padrão da empresa
+// (usado na importação de novos vendedores) e devolvidas para exibição.
+$empDescIcms   = false;
+$empDescPis    = false;
+$empApenasLiq  = false;
+$empApenasEntr = false;
 
-if (!biColunaExiste($tblEmp, 'com_vend_desc_icms')) {
-    // Tabela de parâmetros ainda sem as colunas novas: usa padrão (sem desconto).
+$empHasFlags = biColunaExiste($tblEmp, 'com_vend_desc_icms');
+if (!$empHasFlags) {
     $resP = null;
 } else {
     $resP = sql(
@@ -110,12 +122,17 @@ if (!biColunaExiste($tblEmp, 'com_vend_desc_icms')) {
         []
     );
 }
-if ($resP && ($rp = pg_fetch_assoc($resP))) {
-    $descIcms   = pgBoolToPHP($rp['d_icms']);
-    $descPis    = pgBoolToPHP($rp['d_pis']);
-    $apenasLiq  = pgBoolToPHP($rp['a_liq']);
-    $apenasEntr = pgBoolToPHP($rp['a_entr']);
+if (!empty($resP) && ($rp = pg_fetch_assoc($resP))) {
+    $empDescIcms   = pgBoolToPHP($rp['d_icms']);
+    $empDescPis    = pgBoolToPHP($rp['d_pis']);
+    $empApenasLiq  = pgBoolToPHP($rp['a_liq']);
+    $empApenasEntr = pgBoolToPHP($rp['a_entr']);
 }
+
+// Colunas de regras por vendedor disponíveis neste domínio?
+$vndHasFlags = biColunaExiste($tblVnd, 'com_vend_desc_icms');
+$vndHasTele  = biColunaExiste($tblVnd, 'tele_vendas');
+$liqHasData  = biColunaExiste($tblLiq, 'data_liquidacao');
 
 // ============================================
 // EXPRESSÕES DE APOIO
@@ -141,16 +158,26 @@ $percExpr = "
         ELSE NULL
     END";
 
-$baseFrete = "(COALESCE(cte.vlr_frete, 0)";
-if ($descIcms) $baseFrete .= " - COALESCE(cte.vlr_icms, 0)";
-if ($descPis)  $baseFrete .= " - COALESCE(cte.vlr_pis_cofins, 0)";
-$baseFrete .= ")";
+// Flags de comissionamento do VENDEDOR (alias `v` = [dominio]_vendedor).
+$vndFlag = static function (string $col) use ($vndHasFlags): string {
+    return $vndHasFlags ? "COALESCE(v.{$col}, FALSE)" : "FALSE";
+};
+$flagIcms = $vndFlag('com_vend_desc_icms');
+$flagPis  = $vndFlag('com_vend_desc_pis_cofins');
+$flagLiq  = $vndFlag('com_vend_apenas_liq');
+$flagEntr = $vndFlag('com_vend_apenas_entr');
 
-$elig = "TRUE";
-if ($apenasLiq)  $elig .= " AND EXISTS (SELECT 1 FROM {$tblLiq} l WHERE l.seq_cte = cte.seq_cte)";
-if ($apenasEntr) $elig .= " AND cte.data_entrega IS NOT NULL";
+$baseFrete = "(COALESCE(cte.vlr_frete, 0)
+    - CASE WHEN {$flagIcms} THEN COALESCE(cte.vlr_icms, 0) ELSE 0 END
+    - CASE WHEN {$flagPis}  THEN COALESCE(cte.vlr_pis_cofins, 0) ELSE 0 END)";
 
-$comExpr = "(CASE WHEN ({$elig}) THEN {$baseFrete} * COALESCE({$percExpr}, 0) / 100.0 ELSE 0 END)";
+$elig = "((NOT {$flagLiq}) OR EXISTS (SELECT 1 FROM {$tblLiq} l WHERE l.seq_cte = cte.seq_cte))
+    AND ((NOT {$flagEntr}) OR cte.data_entrega IS NOT NULL)";
+
+// Base de cálculo efetiva: só compõe a comissão quando o CT-e é elegível às
+// regras do vendedor E há percentual vigente para a data de emissão.
+$baseCalcExpr = "(CASE WHEN ({$elig}) AND ({$percExpr}) IS NOT NULL THEN {$baseFrete} ELSE 0 END)";
+$comExpr = "({$baseCalcExpr} * COALESCE({$percExpr}, 0) / 100.0)";
 
 $statusCol = biColunaExiste($tblVc, 'status') ? "COALESCE(vc.status, 'D')" : "'D'";
 
@@ -214,6 +241,12 @@ if ($tpFreteIn === 'C' || $tpFreteIn === 'F') {
 if ($login !== '' && $login !== '__todos__') {
     $whereParts[] = "LOWER(vc.login) = LOWER(\${$p})"; $params[] = $login; $p++;
 }
+// Filtro de tele-vendas: aplica-se sobre o vendedor ([dominio]_vendedor).
+if ($vndHasTele && ($tvIn === 'S' || $tvIn === 'N')) {
+    $whereParts[] = $tvIn === 'S'
+        ? "COALESCE(v.tele_vendas, FALSE) = TRUE"
+        : "COALESCE(v.tele_vendas, FALSE) = FALSE";
+}
 
 $whereSql = implode("\n        AND ", $whereParts);
 
@@ -271,6 +304,13 @@ if ($action === 'ctes') {
                             WHERE regexp_replace(COALESCE(vcl.cnpj::text, ''), '\\\\D', '', 'g') = {$cnpjPag}
                               AND LOWER(BTRIM(vcl.login)) = LOWER(\${$pp}))";
         $wParams[] = $login; $pp++;
+    }
+    // Filtro de tele-vendas (via vínculo vendedor_cliente → vendedor).
+    if ($vndHasTele && ($tvIn === 'S' || $tvIn === 'N')) {
+        $wParts[] = "EXISTS (SELECT 1 FROM {$tblVc} vct
+                            INNER JOIN {$tblVnd} vt ON LOWER(vt.login) = LOWER(vct.login)
+                            WHERE regexp_replace(COALESCE(vct.cnpj::text, ''), '\\\\D', '', 'g') = {$cnpjPag}
+                              AND COALESCE(vt.tele_vendas, FALSE) = " . ($tvIn === 'S' ? 'TRUE' : 'FALSE') . ")";
     }
 
     $addFiltro = function (string $sqlTpl, $val) use (&$wParts, &$wParams, &$pp) {
@@ -464,6 +504,92 @@ if ($action === 'ctes') {
 }
 
 // ============================================
+// AÇÃO: CT-es QUE COMPÕEM A COMISSÃO
+// --------------------------------------------
+// GET action=comissao_ctes
+//   login=xxxx   (opcional — sem login, devolve o total de todos os vendedores)
+// Lista ordenada por Cliente e, depois, pelo CT-e.
+// ============================================
+if ($action === 'comissao_ctes') {
+    $compComissao = "({$elig}) AND ({$percExpr}) IS NOT NULL";
+    $liqExpr = $liqHasData
+        ? "(SELECT MAX(l.data_liquidacao) FROM {$tblLiq} l WHERE l.seq_cte = cte.seq_cte)"
+        : "NULL";
+
+    $qComissao = "
+        SELECT
+            cte.seq_cte,
+            cte.ser_cte,
+            cte.nro_cte,
+            cte.tp_documento,
+            cte.nfs,
+            cte.data_emissao,
+            cte.data_entrega,
+            {$liqExpr} AS data_liquidacao,
+            COALESCE(cte.peso_real, 0) AS peso_real,
+            COALESCE(cte.vlr_merc, 0)  AS vlr_merc,
+            COALESCE(cte.vlr_frete, 0) AS vlr_frete,
+            COALESCE(c.nome, cte.nome_pag) AS cliente_nome,
+            LOWER(vc.login) AS login,
+            {$percExpr}    AS perc_com,
+            {$baseCalcExpr} AS base_calculo,
+            {$comExpr}      AS comissao
+        FROM {$tblCte} cte
+        INNER JOIN {$tblVc} vc ON {$cnpjVc} = {$cnpjPag}
+        LEFT  JOIN {$tblVnd} v ON LOWER(v.login) = LOWER(vc.login)
+        LEFT  JOIN {$tblCli} c ON {$cnpjCli} = {$cnpjPag}
+        WHERE {$whereSql}
+          AND {$compComissao}
+        ORDER BY cliente_nome, cte.ser_cte, cte.nro_cte";
+
+    $r = sql($qComissao, $params);
+    $linhas = [];
+    $tot = ['ctes' => 0, 'frete' => 0.0, 'base_calculo' => 0.0, 'comissao' => 0.0, 'peso' => 0.0, 'merc' => 0.0];
+    if ($r) {
+        while ($row = pg_fetch_assoc($r)) {
+            $nfs = trim((string)($row['nfs'] ?? ''));
+            $nf  = $nfs !== '' ? trim(explode(',', $nfs)[0]) : '';
+            $frete = (float)($row['vlr_frete'] ?? 0);
+            $base  = (float)($row['base_calculo'] ?? 0);
+            $com   = (float)($row['comissao'] ?? 0);
+            $peso  = (float)($row['peso_real'] ?? 0);
+            $merc  = (float)($row['vlr_merc'] ?? 0);
+            $linhas[] = [
+                'seq_cte'        => (int)($row['seq_cte'] ?? 0),
+                'ser_cte'        => (string)($row['ser_cte'] ?? ''),
+                'nro_cte'        => (int)($row['nro_cte'] ?? 0),
+                'tp_documento'   => (string)($row['tp_documento'] ?? ''),
+                'login'          => (string)($row['login'] ?? ''),
+                'cliente_nome'   => (string)($row['cliente_nome'] ?? ''),
+                'nf'             => $nf,
+                'data_emissao'   => (string)($row['data_emissao'] ?? ''),
+                'data_entrega'   => (string)($row['data_entrega'] ?? ''),
+                'data_liquidacao'=> (string)($row['data_liquidacao'] ?? ''),
+                'peso_real'      => $peso,
+                'vlr_merc'       => $merc,
+                'vlr_frete'      => $frete,
+                'base_calculo'   => $base,
+                'perc_com'       => $row['perc_com'] !== null ? (float)$row['perc_com'] : null,
+                'comissao'       => $com,
+            ];
+            $tot['ctes']++;
+            $tot['frete']        += $frete;
+            $tot['base_calculo'] += $base;
+            $tot['comissao']     += $com;
+            $tot['peso']         += $peso;
+            $tot['merc']         += $merc;
+        }
+    }
+
+    respondJson([
+        'success' => true,
+        'login'   => $login,
+        'total'   => $tot,
+        'ctes'    => $linhas,
+    ]);
+}
+
+// ============================================
 // CTEs BASE
 // ============================================
 // Documento (1 linha por CT-e) — usado para volumes/fretes/geografia.
@@ -494,6 +620,7 @@ $baseDoc = "
             COALESCE(cte.qtde_vol, 0)  AS volumes
         FROM {$tblCte} cte
         LEFT JOIN {$tblVc}  vc  ON {$cnpjVc}  = {$cnpjPag}
+        LEFT JOIN {$tblVnd} v   ON LOWER(v.login) = LOWER(vc.login)
         LEFT JOIN {$tblCli} c   ON {$cnpjCli} = {$cnpjPag}
         LEFT JOIN cidade    cid ON cid.seq_cidade = c.seq_cidade
         {$joinGrupoDoc}
@@ -513,6 +640,7 @@ $baseVinc = "
         LOWER(vc.login) AS login,
         COALESCE(v.nome, vc.login) AS vendedor_nome,
         COALESCE(cte.vlr_frete, 0) AS vlr_frete,
+        {$baseCalcExpr} AS base_calculo,
         {$comExpr} AS comissao
     FROM {$tblCte} cte
     INNER JOIN {$tblVc} vc ON {$cnpjVc} = {$cnpjPag}
@@ -529,10 +657,10 @@ $out = [
     'visao'    => $grupoOk ? 'grupos' : 'clientes',
     'periodo'  => ['ini' => $ini, 'fim' => $fim, 'dias' => $dias, 'granularidade' => $granularidade],
     'parametros' => [
-        'desc_icms'   => $descIcms,
-        'desc_pis_cofins' => $descPis,
-        'apenas_liq'  => $apenasLiq,
-        'apenas_entr' => $apenasEntr,
+        'desc_icms'   => $empDescIcms,
+        'desc_pis_cofins' => $empDescPis,
+        'apenas_liq'  => $empApenasLiq,
+        'apenas_entr' => $empApenasEntr,
     ],
 ];
 
@@ -674,6 +802,7 @@ $q = "WITH vincs AS ({$baseVinc})
         COUNT(DISTINCT seq_cte)::int AS ctes,
         COUNT(DISTINCT {$chaveVinc})::int AS clientes_ativos,
         COALESCE(SUM(vlr_frete), 0) AS frete,
+        COALESCE(SUM(base_calculo), 0) AS base_calculo,
         COALESCE(SUM(comissao), 0)  AS comissao
       FROM vincs
       WHERE login IS NOT NULL AND login <> ''
@@ -692,6 +821,7 @@ if ($r) {
             'ctes'    => (int)$row['ctes'],
             'clientes_ativos' => (int)$row['clientes_ativos'],
             'frete'   => $frete,
+            'base_calculo' => (float)$row['base_calculo'],
             'comissao' => (float)$row['comissao'],
         ];
     }
@@ -700,6 +830,39 @@ foreach ($ranking as $i => $row) {
     $ranking[$i]['pct'] = $mapFreteTotalRanking > 0 ? ($row['frete'] / $mapFreteTotalRanking) * 100 : 0;
 }
 $out['ranking'] = $ranking;
+
+// ---- Mapa de comissionamento (somente CT-es que compõem a comissão) ----
+// Considera apenas CT-es elegíveis às regras do vendedor E com percentual
+// vigente na data de emissão — assim a lista do vendedor bate exatamente com
+// o dialog de CT-es e com os totais exportados para Excel.
+$compComissao = "({$elig}) AND ({$percExpr}) IS NOT NULL";
+$q = "WITH vincs AS ({$baseVinc})
+      SELECT
+        login,
+        MAX(vendedor_nome) AS nome,
+        COUNT(DISTINCT seq_cte)::int AS ctes,
+        COALESCE(SUM(vlr_frete), 0) AS frete,
+        COALESCE(SUM(base_calculo), 0) AS base_calculo,
+        COALESCE(SUM(comissao), 0)  AS comissao
+      FROM vincs
+      WHERE login IS NOT NULL AND login <> '' AND {$compComissao}
+      GROUP BY login
+      ORDER BY comissao DESC, frete DESC";
+$r = sql($q, $params);
+$comissaoVendedores = [];
+if ($r) {
+    while ($row = pg_fetch_assoc($r)) {
+        $comissaoVendedores[] = [
+            'login'        => $row['login'],
+            'nome'         => $row['nome'],
+            'ctes'         => (int)$row['ctes'],
+            'frete'        => (float)$row['frete'],
+            'base_calculo' => (float)$row['base_calculo'],
+            'comissao'     => (float)$row['comissao'],
+        ];
+    }
+}
+$out['comissao_vendedores'] = $comissaoVendedores;
 
 // ---- Top clientes (ou top grupos, conforme a visão) ----
 $q = "WITH docs AS ({$baseDoc})
