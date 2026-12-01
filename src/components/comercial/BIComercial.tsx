@@ -43,7 +43,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { usePageTitle } from '../../hooks/usePageTitle';
 import { useTheme } from '../ThemeProvider';
 import { ENVIRONMENT } from '../../config/environment';
-import { apiFetch } from '../../utils/apiUtils';
+import { apiFetch, getDefaultHeaders } from '../../utils/apiUtils';
 import { formatCteComDv } from '../../utils/cteUtils';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { FilterSelectVendedor } from '../relatorios/FilterSelectVendedor';
@@ -252,6 +252,9 @@ interface UfItem {
   uf: string;
   ctes: number;
   frete: number;
+  nome?: string;
+  regiao?: string;
+  codigo_ibge_uf?: string;
 }
 interface TpFreteItem {
   tp: string;
@@ -313,6 +316,7 @@ interface BiData {
   comissao_vendedores?: ComissaoVendedor[];
   top_clientes: TopCliente[];
   por_uf: UfItem[];
+  ufs_mapa?: UfItem[];
   por_tp_frete: TpFreteItem[];
   gerado_em: string;
 }
@@ -374,18 +378,60 @@ interface CteRow {
 }
 
 // ============================================================
-// MAPA (choropleth por UF — malhas do IBGE, sem Mapbox)
+// MAPA (choropleth por UF — geometria estática local)
 // ============================================================
-// Código IBGE da UF -> sigla. As malhas do IBGE expõem somente
-// `properties.codarea`, então este de-para é necessário.
-const IBGE_UF: Record<string, string> = {
-  '11': 'RO', '12': 'AC', '13': 'AM', '14': 'RR', '15': 'PA', '16': 'AP', '17': 'TO',
-  '21': 'MA', '22': 'PI', '23': 'CE', '24': 'RN', '25': 'PB', '26': 'PE', '27': 'AL', '28': 'SE', '29': 'BA',
-  '31': 'MG', '32': 'ES', '33': 'RJ', '35': 'SP', '41': 'PR', '42': 'SC', '43': 'RS',
-  '50': 'MS', '51': 'MT', '52': 'GO', '53': 'DF',
-};
-const GEOJSON_UFS =
-  'https://servicodados.ibge.gov.br/api/v3/malhas/paises/BR?formato=application/vnd.geo+json&qualidade=minima&intrarregiao=UF';
+// A malha fica no bundle local; códigos, nomes e regiões vêm das tabelas uf/cidade.
+const GEOJSON_UFS = new URL('../../assets/maps/brasil_ufs.geojson', import.meta.url).href;
+let leafletLoadPromise: Promise<void> | null = null;
+
+function carregarLeaflet(): Promise<void> {
+  if (window.L) return Promise.resolve();
+  if (leafletLoadPromise) return leafletLoadPromise;
+
+  leafletLoadPromise = new Promise<void>((resolve, reject) => {
+    const cssId = 'leaflet-css';
+    if (!document.getElementById(cssId)) {
+      const link = document.createElement('link');
+      link.id = cssId;
+      link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      link.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
+      link.crossOrigin = '';
+      document.head.appendChild(link);
+    }
+
+    let script = document.getElementById('leaflet-js') as HTMLScriptElement | null;
+    if (script && !window.L) {
+      script.remove();
+      script = null;
+    }
+    const onLoad = () => {
+      if (window.L) {
+        resolve();
+      } else {
+        leafletLoadPromise = null;
+        reject(new Error('A biblioteca do mapa não inicializou.'));
+      }
+    };
+    const onError = () => {
+      leafletLoadPromise = null;
+      reject(new Error('Não foi possível carregar a biblioteca do mapa.'));
+    };
+
+    if (!script) {
+      script = document.createElement('script');
+      script.id = 'leaflet-js';
+      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
+      script.crossOrigin = '';
+    }
+    script.addEventListener('load', onLoad, { once: true });
+    script.addEventListener('error', onError, { once: true });
+    if (!script.isConnected) document.head.appendChild(script);
+  });
+
+  return leafletLoadPromise;
+}
 
 // Escala contínua do azul do sistema, reservando branco para UFs sem frete.
 const ESCALA_UF = ['#eff6ff', '#dbeafe', '#bfdbfe', '#93c5fd', '#60a5fa', '#3b82f6', '#1d4ed8'];
@@ -432,46 +478,35 @@ function useLeafletUfChoropleth(
   active: boolean,
   isDark: boolean,
   onDrill?: (uf: string) => void
-) {
+): string {
   const mapRef = useRef<any>(null);
   const layerRef = useRef<any>(null);
   const annotationRef = useRef<any>(null);
   const geoRef = useRef<any>(null);
   const [loaded, setLoaded] = useState(false);
   const [geo, setGeo] = useState<any>(null);
+  const [mapError, setMapError] = useState('');
 
-  // Carrega o Leaflet via CDN (uma única vez).
+  // Compartilha o carregamento para evitar corrida com scripts já inseridos no DOM.
   useEffect(() => {
     if (!active) return;
-    if (window.L) {
-      setLoaded(true);
-      return;
-    }
-    const cssId = 'leaflet-css';
-    if (!document.getElementById(cssId)) {
-      const link = document.createElement('link');
-      link.id = cssId;
-      link.rel = 'stylesheet';
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      link.integrity = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=';
-      link.crossOrigin = '';
-      document.head.appendChild(link);
-    }
-    const scriptId = 'leaflet-js';
-    if (!document.getElementById(scriptId)) {
-      const script = document.createElement('script');
-      script.id = scriptId;
-      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-      script.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';
-      script.crossOrigin = '';
-      script.onload = () => setLoaded(true);
-      document.head.appendChild(script);
-    } else {
-      setLoaded(true);
-    }
+    let cancelado = false;
+    carregarLeaflet()
+      .then(() => {
+        if (!cancelado) {
+          setLoaded(true);
+          setMapError('');
+        }
+      })
+      .catch((error) => {
+        if (!cancelado) setMapError(error?.message || 'Não foi possível carregar o mapa.');
+      });
+    return () => {
+      cancelado = true;
+    };
   }, [active]);
 
-  // Baixa a malha das UFs do IBGE (uma única vez, cacheada em memória).
+  // Carrega a malha local uma única vez, cacheada em memória.
   useEffect(() => {
     if (!active) return;
     if (geoRef.current) {
@@ -482,12 +517,16 @@ function useLeafletUfChoropleth(
     (async () => {
       try {
         const resp = await fetch(GEOJSON_UFS);
+        if (!resp.ok) throw new Error(`Falha ao carregar a malha local (${resp.status}).`);
         const json = await resp.json();
+        if (!json?.features?.length) throw new Error('A malha local das UFs está vazia.');
         if (cancelado) return;
         geoRef.current = json;
         setGeo(json);
-      } catch {
-        /* sem malha: mapa fica vazio */
+      } catch (error: any) {
+        if (!cancelado) {
+          setMapError(error?.message || 'Não foi possível carregar a malha local do mapa.');
+        }
       }
     })();
     return () => {
@@ -498,6 +537,10 @@ function useLeafletUfChoropleth(
   useEffect(() => {
     if (!loaded || !active || !geo || !containerRef.current) return;
     const L = window.L;
+    if (!L) {
+      setMapError('Não foi possível inicializar o mapa.');
+      return;
+    }
 
     if (!mapRef.current) {
       const map = L.map(containerRef.current, {
@@ -523,7 +566,7 @@ function useLeafletUfChoropleth(
 
     const info: Record<string, UfItem> = {};
     porUf.forEach((u) => {
-      const k = String(u.uf ?? '').toUpperCase().trim();
+      const k = String(u.codigo_ibge_uf ?? '').trim().padStart(2, '0');
       if (k) info[k] = u;
     });
     const maxFrete = Math.max(1, ...porUf.map((u) => Number(u.frete) || 0));
@@ -531,8 +574,8 @@ function useLeafletUfChoropleth(
 
     const geoLayer: any = L.geoJSON(geo, {
       style: (feat: any) => {
-        const sigla = IBGE_UF[String(feat?.properties?.codarea ?? '')] ?? '';
-        const frete = sigla ? Number(info[sigla]?.frete) || 0 : 0;
+        const codigo = String(feat?.properties?.codarea ?? '').trim().padStart(2, '0');
+        const frete = Number(info[codigo]?.frete) || 0;
         return {
           color: isDark ? '#64748b' : '#94a3b8',
           weight: 1,
@@ -541,21 +584,25 @@ function useLeafletUfChoropleth(
         };
       },
       onEachFeature: (feat: any, lyr: any) => {
-        const sigla = IBGE_UF[String(feat?.properties?.codarea ?? '')] ?? '';
-        const item = info[sigla];
+        const codigo = String(feat?.properties?.codarea ?? '').trim().padStart(2, '0');
+        const item = info[codigo];
+        const sigla = String(item?.uf ?? '');
+        const nomeUf = String(item?.nome || sigla || 'UF');
+        const regiao = String(item?.regiao ?? '');
         const frete = Number(item?.frete) || 0;
         const ctes = Number(item?.ctes) || 0;
         const temDados = frete > 0 || ctes > 0;
 
         lyr.bindTooltip(
-          `<div style="font-weight:700;margin-bottom:2px">${escapeHtml(sigla || 'UF')}</div>
+          `<div style="font-weight:700;margin-bottom:2px">${escapeHtml(nomeUf)}${sigla ? ` (${escapeHtml(sigla)})` : ''}</div>
+           ${regiao ? `<div>${escapeHtml(regiao)}</div>` : ''}
            <div>Frete: <b>${escapeHtml(fmtBRL(frete))}</b></div>
            <div>CT-es: <b>${escapeHtml(fmtNum(ctes))}</b></div>`,
           { sticky: true, direction: 'top', opacity: 0.98 }
         );
         lyr.bindPopup(
           `<div style="font-family:inherit;min-width:170px">
-             <div style="font-weight:700;margin-bottom:4px">${escapeHtml(sigla || 'UF')}</div>
+             <div style="font-weight:700;margin-bottom:4px">${escapeHtml(nomeUf)}${sigla ? ` (${escapeHtml(sigla)})` : ''}</div>
              <div style="font-size:12px">Frete: <b>${escapeHtml(fmtBRL(frete))}</b></div>
              <div style="font-size:12px;margin-bottom:6px">CT-es: <b>${escapeHtml(fmtNum(ctes))}</b></div>
              ${temDados ? '<button class="bi-popup-uf" style="width:100%;cursor:pointer;border:0;border-radius:6px;padding:4px 8px;background:#6366f1;color:#fff;font-size:11px;font-weight:600">Ver CT-es</button>' : ''}
@@ -614,7 +661,7 @@ function useLeafletUfChoropleth(
         /* noop */
       }
       fitBrasil();
-    }, 150);
+    }, 250);
 
     return () => clearTimeout(t);
   }, [loaded, active, geo, porUf, isDark, onDrill]);
@@ -629,6 +676,8 @@ function useLeafletUfChoropleth(
       }
     };
   }, []);
+
+  return mapError;
 }
 
 function escapeHtml(s: unknown) {
@@ -1051,15 +1100,13 @@ export function BIComercial() {
   const exportarComissao = async (tipo: 'sintetica' | 'analitica') => {
     setExportando(tipo);
     try {
-      const token = localStorage.getItem('token') || localStorage.getItem('auth_token');
+      const headers = new Headers(getDefaultHeaders());
+      headers.set('Content-Type', 'application/json');
       const resp = await fetch(
         `${ENVIRONMENT.apiBaseUrl}/comercial/exportar_comissao_excel.php`,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
+          headers,
           body: JSON.stringify({
             ini: aplicado.ini,
             fim: aplicado.fim,
@@ -1073,12 +1120,25 @@ export function BIComercial() {
 
       const contentType = resp.headers.get('content-type') || '';
       if (!resp.ok || !contentType.includes('spreadsheet')) {
-        let mensagem = 'Falha ao gerar a planilha.';
+        const responseBody = await resp.text();
+        let mensagem = 'Não foi possível gerar a planilha Excel.';
+        let json: any = null;
         try {
-          const json = await resp.json();
+          json = JSON.parse(responseBody);
           if (json?.message) mensagem = json.message;
+          else {
+            console.error('Falha inesperada ao exportar comissão:', {
+              status: resp.status,
+              contentType,
+              body: responseBody.slice(0, 1200),
+            });
+          }
         } catch {
-          /* resposta sem JSON */
+          console.error('Resposta inesperada ao exportar comissão:', {
+            status: resp.status,
+            contentType,
+            body: responseBody.slice(0, 1200),
+          });
         }
         toast.error(mensagem);
         return;
@@ -1123,8 +1183,15 @@ export function BIComercial() {
   const porTp = dados?.por_tp_frete ?? [];
   const evolucao = dados?.evolucao ?? [];
 
-  // Mapa choropleth da incidência de frete por UF (malhas do IBGE).
-  useLeafletUfChoropleth(mapaRef, porUf, !!dados && porUf.length > 0, isDark, abrirDrillUf);
+  // Mapa choropleth: dados geográficos das tabelas Presto e malha estática local.
+  const ufsMapa = dados?.ufs_mapa ?? porUf;
+  const mapError = useLeafletUfChoropleth(
+    mapaRef,
+    ufsMapa,
+    !!dados && ufsMapa.length > 0,
+    isDark,
+    abrirDrillUf
+  );
 
   const tooltipStyle = {
     backgroundColor: isDark ? '#0f172a' : '#ffffff',
@@ -1306,9 +1373,19 @@ export function BIComercial() {
           onValueChange={(v) => setAba(v as 'indicadores' | 'comissao')}
           className="space-y-4"
         >
-          <TabsList>
-            <TabsTrigger value="indicadores">Indicadores</TabsTrigger>
-            <TabsTrigger value="comissao">Mapa de comissionamento</TabsTrigger>
+          <TabsList className="w-full h-auto justify-start rounded-none border-b border-slate-200 bg-transparent p-0 dark:border-slate-700">
+            <TabsTrigger
+              value="indicadores"
+              className="flex-none gap-2 rounded-none border-b-2 border-transparent px-5 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-indigo-500 data-[state=active]:bg-transparent data-[state=active]:text-indigo-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-indigo-400"
+            >
+              Indicadores
+            </TabsTrigger>
+            <TabsTrigger
+              value="comissao"
+              className="flex-none gap-2 rounded-none border-b-2 border-transparent px-5 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-emerald-500 data-[state=active]:bg-transparent data-[state=active]:text-emerald-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-emerald-400"
+            >
+              Mapa de comissionamento
+            </TabsTrigger>
           </TabsList>
 
           {/* ================= ABA 1: INDICADORES ================= */}
@@ -1768,7 +1845,16 @@ export function BIComercial() {
                     </p>
                   ) : (
                     <>
-                      <div ref={mapaRef} style={{ width: '100%', height: 300, zIndex: 1 }} />
+                      <div
+                        ref={mapaRef}
+                        className="w-full min-w-0"
+                        style={{ width: '100%', height: 300, minHeight: 300, zIndex: 1 }}
+                      />
+                      {mapError && (
+                        <p className="px-4 pt-2 text-center text-xs text-rose-600 dark:text-rose-400">
+                          {mapError}
+                        </p>
+                      )}
                       <div className="flex items-center justify-center gap-2 px-4 pt-2">
                         <span className="text-[10px] text-muted-foreground">Sem frete</span>
                         <div
@@ -2022,7 +2108,7 @@ export function BIComercial() {
                 ) : (
                   <table className="w-full text-sm table-fixed">
                     <thead className="sticky top-0 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10">
-                      <tr className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      <tr className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                         <th className="px-3 py-2 text-left whitespace-nowrap w-[10%]">
                           <button
                             className="text-left hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
@@ -2169,7 +2255,7 @@ export function BIComercial() {
                 <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80">
                   <table className="w-full text-sm table-fixed">
                     <tbody>
-                      <tr className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      <tr className="text-[10px] font-semibold text-slate-700 dark:text-slate-200">
                         <td className="px-3 py-2 whitespace-nowrap w-[10%]">
                           TOTAL · {fmtNum(drillTotais.ctes)}
                         </td>
@@ -2226,21 +2312,35 @@ export function BIComercial() {
                     Nenhum CT-e encontrado para os filtros selecionados.
                   </div>
                 ) : (
-                  <table className="w-full text-sm">
+                  <table className="w-full min-w-[1050px] table-fixed text-[10px]">
+                    <colgroup>
+                      <col className="w-[15%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[9%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[9%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[8%]" />
+                    </colgroup>
                     <thead className="sticky top-0 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10">
                       <tr className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        <th className="px-3 py-2 text-left whitespace-nowrap">Cliente</th>
-                        <th className="px-3 py-2 text-left whitespace-nowrap">CT-e</th>
-                        <th className="px-3 py-2 text-left whitespace-nowrap">NF</th>
-                        <th className="px-3 py-2 text-left whitespace-nowrap">Emissão</th>
-                        <th className="px-3 py-2 text-left whitespace-nowrap">Entrega</th>
-                        <th className="px-3 py-2 text-left whitespace-nowrap">Liquidação</th>
-                        <th className="px-3 py-2 text-right whitespace-nowrap">Peso (Kg)</th>
-                        <th className="px-3 py-2 text-right whitespace-nowrap">Vlr. NF (R$)</th>
-                        <th className="px-3 py-2 text-right whitespace-nowrap">Frete (R$)</th>
-                        <th className="px-3 py-2 text-right whitespace-nowrap">Base Calc. (R$)</th>
-                        <th className="px-3 py-2 text-right whitespace-nowrap">Perc. Com.</th>
-                        <th className="px-3 py-2 text-right whitespace-nowrap">Vlr. Com.</th>
+                        <th className="px-1.5 py-2 text-left whitespace-nowrap">Cliente</th>
+                        <th className="px-1.5 py-2 text-left whitespace-nowrap">CT-e</th>
+                        <th className="px-1.5 py-2 text-left whitespace-nowrap">NF</th>
+                        <th className="px-1.5 py-2 text-left whitespace-nowrap">Emissão</th>
+                        <th className="px-1.5 py-2 text-left whitespace-nowrap">Entrega</th>
+                        <th className="px-1.5 py-2 text-left whitespace-nowrap">Liquidação</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Peso (Kg)</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Vlr. NF</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Frete</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Base Calc.</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">% Com.</th>
+                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Vlr. Com.</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2249,40 +2349,40 @@ export function BIComercial() {
                           key={r.seq_cte}
                           className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
                         >
-                          <td className="px-3 py-2 text-slate-800 dark:text-slate-200 truncate max-w-[240px]">
+                          <td className="px-1.5 py-1.5 text-[10px] text-slate-800 dark:text-slate-200 truncate">
                             {r.cliente_nome || '—'}
                           </td>
-                          <td className="px-3 py-2 font-mono whitespace-nowrap text-slate-800 dark:text-slate-200">
+                          <td className="px-1.5 py-1.5 text-[10px] font-mono whitespace-nowrap text-slate-800 dark:text-slate-200">
                             {fmtCte(r.ser_cte, r.nro_cte)}
                           </td>
-                          <td className="px-3 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          <td className="px-1.5 py-1.5 text-[10px] whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {r.nf || '—'}
                           </td>
-                          <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">
+                          <td className="px-1.5 py-1.5 text-[10px] whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {fmtDateShort(r.data_emissao) || '—'}
                           </td>
-                          <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">
+                          <td className="px-1.5 py-1.5 text-[10px] whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {fmtDateShort(r.data_entrega) || '—'}
                           </td>
-                          <td className="px-3 py-2 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">
+                          <td className="px-1.5 py-1.5 text-[10px] whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {fmtDateShort(r.data_liquidacao) || '—'}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
                             {fmtPeso(r.peso_real)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
                             {fmtBRL(r.vlr_merc)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
                             {fmtBRL(r.vlr_frete)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
                             {fmtBRL(r.base_calculo)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-400">
+                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-400">
                             {r.perc_com == null ? '—' : fmtPct(r.perc_com)}
                           </td>
-                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400">
+                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400">
                             {fmtBRL(r.comissao)}
                           </td>
                         </tr>
@@ -2293,27 +2393,41 @@ export function BIComercial() {
               </div>
               {!comCteLoading && comCteRows.length > 0 && (
                 <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table className="w-full min-w-[1050px] table-fixed text-[10px]">
+                    <colgroup>
+                      <col className="w-[15%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[7%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[9%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[9%]" />
+                      <col className="w-[6%]" />
+                      <col className="w-[8%]" />
+                    </colgroup>
                     <tbody>
                       <tr className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        <td className="px-3 py-2 whitespace-nowrap">
+                        <td className="px-1.5 py-2 whitespace-nowrap" colSpan={1}>
                           TOTAL · {fmtNum(comCteTotais.ctes)} CT-es
                         </td>
-                        <td className="px-3 py-2" colSpan={5} />
-                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-1.5 py-2" colSpan={5} />
+                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                           {fmtPeso(comCteTotais.peso)}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                           {fmtBRL(comCteTotais.merc)}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                           {fmtBRL(comCteTotais.frete)}
                         </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                           {fmtBRL(comCteTotais.base_calculo)}
                         </td>
-                        <td className="px-3 py-2" />
-                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-emerald-600 dark:text-emerald-400">
+                        <td className="px-1.5 py-2" />
+                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap text-emerald-600 dark:text-emerald-400">
                           {fmtBRL(comCteTotais.comissao)}
                         </td>
                       </tr>

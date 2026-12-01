@@ -41,6 +41,20 @@ use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 
 require_once __DIR__ . '/../config.php';
 
+set_exception_handler(static function (Throwable $e): void {
+    error_log('[exportar_comissao_excel] ' . $e->getMessage());
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'success' => false,
+        'message' => 'Não foi possível gerar a planilha Excel. Tente novamente.',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+});
+
 handleOptionsRequest();
 validateRequestMethod('POST');
 

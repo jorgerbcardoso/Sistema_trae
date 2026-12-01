@@ -794,6 +794,45 @@ if ($r) {
         }
     }
 }
+
+// Mantém todo o intervalo selecionado no eixo, inclusive dias sem CT-es.
+$evolucaoPorPeriodo = [];
+foreach ($evolucao as $item) {
+    $evolucaoPorPeriodo[$item['periodo']] = $item;
+}
+$evolucaoCompleta = [];
+if ($granularidade === 'dia') {
+    $cursor = new DateTimeImmutable($ini);
+    $ultimoDia = new DateTimeImmutable($fim);
+    while ($cursor <= $ultimoDia) {
+        $periodo = $cursor->format('Y-m-d');
+        $evolucaoCompleta[] = $evolucaoPorPeriodo[$periodo] ?? [
+            'periodo' => $periodo,
+            'label' => $cursor->format('d/m'),
+            'ctes' => 0,
+            'frete' => 0.0,
+            'comissao' => 0.0,
+        ];
+        $cursor = $cursor->modify('+1 day');
+    }
+} else {
+    $meses = [1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+    $cursor = new DateTimeImmutable(substr($ini, 0, 7) . '-01');
+    $ultimoMes = new DateTimeImmutable(substr($fim, 0, 7) . '-01');
+    while ($cursor <= $ultimoMes) {
+        $periodo = $cursor->format('Y-m');
+        $item = $evolucaoPorPeriodo[$periodo] ?? [
+            'periodo' => $periodo,
+            'ctes' => 0,
+            'frete' => 0.0,
+            'comissao' => 0.0,
+        ];
+        $item['label'] = $meses[(int)$cursor->format('n')] . '/' . $cursor->format('y');
+        $evolucaoCompleta[] = $item;
+        $cursor = $cursor->modify('first day of next month');
+    }
+}
+$evolucao = $evolucaoCompleta;
 $out['evolucao'] = $evolucao;
 
 // ---- Ranking de vendedores ----
@@ -910,6 +949,38 @@ if ($r) {
     }
 }
 $out['por_uf'] = $porUf;
+
+// Metadados das UFs vêm do cadastro local; o código de malha é derivado
+// dos dois primeiros dígitos do código IBGE municipal já cadastrado.
+$fretePorUf = [];
+foreach ($porUf as $item) {
+    $fretePorUf[strtoupper(trim((string)$item['uf']))] = $item;
+}
+$q = "SELECT UPPER(BTRIM(u.uf)) AS uf,
+             COALESCE(u.nome, '') AS nome,
+             COALESCE(u.regiao, '') AS regiao,
+             MIN(LEFT(LPAD(c.codigo_ibge::text, 7, '0'), 2)) AS codigo_ibge_uf
+      FROM uf u
+      LEFT JOIN cidade c ON UPPER(BTRIM(c.uf)) = UPPER(BTRIM(u.uf))
+      GROUP BY UPPER(BTRIM(u.uf)), u.nome, u.regiao
+      ORDER BY UPPER(BTRIM(u.uf))";
+$r = sql($q);
+$ufsMapa = [];
+if ($r) {
+    while ($row = pg_fetch_assoc($r)) {
+        $sigla = strtoupper(trim((string)$row['uf']));
+        $movimento = $fretePorUf[$sigla] ?? [];
+        $ufsMapa[] = [
+            'uf' => $sigla,
+            'nome' => $row['nome'],
+            'regiao' => $row['regiao'],
+            'codigo_ibge_uf' => $row['codigo_ibge_uf'] !== null ? (string)$row['codigo_ibge_uf'] : '',
+            'ctes' => (int)($movimento['ctes'] ?? 0),
+            'frete' => (float)($movimento['frete'] ?? 0),
+        ];
+    }
+}
+$out['ufs_mapa'] = $ufsMapa;
 
 // ---- Distribuição por tipo de frete ----
 $q = "WITH docs AS ({$baseDoc})
