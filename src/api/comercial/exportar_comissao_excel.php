@@ -76,7 +76,7 @@ set_exception_handler(static function (Throwable $e) use (&$exportFatalTratado):
     exit;
 });
 
-require_once __DIR__ . '/../../config/phpspreadsheet_loader.php';
+require_once '/var/www/html/sistema/api/config/phpspreadsheet_loader.php';
 
 handleOptionsRequest();
 validateRequestMethod('POST');

@@ -1437,14 +1437,14 @@ export function BIComercial() {
           <TabsList className="w-full h-auto justify-start rounded-none border-b border-slate-200 bg-transparent p-0 dark:border-slate-700">
             <TabsTrigger
               value="indicadores"
-              className="flex-none gap-2 rounded-none border-b-2 border-transparent px-6 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-indigo-500 data-[state=active]:bg-transparent data-[state=active]:text-indigo-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-indigo-400"
+              className="flex-none gap-2 rounded-none border-x-0 border-t-0 border-b-2 border-b-transparent px-6 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-b-indigo-500 data-[state=active]:bg-transparent data-[state=active]:text-indigo-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:border-b-indigo-400 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-indigo-400"
             >
               <TrendingUp className="h-4 w-4" />
               Indicadores
             </TabsTrigger>
             <TabsTrigger
               value="comissao"
-              className="flex-none gap-2 rounded-none border-b-2 border-transparent px-6 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-emerald-500 data-[state=active]:bg-transparent data-[state=active]:text-emerald-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-emerald-400"
+              className="flex-none gap-2 rounded-none border-x-0 border-t-0 border-b-2 border-b-transparent px-6 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-b-emerald-500 data-[state=active]:bg-transparent data-[state=active]:text-emerald-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:border-b-emerald-400 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-emerald-400"
             >
               <Wallet className="h-4 w-4" />
               Mapa de comissionamento
