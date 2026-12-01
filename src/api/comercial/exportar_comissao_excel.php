@@ -463,9 +463,9 @@ function montarCabecalho($ws, string $titulo, string $filtrosLinha, array $cols,
             $d->setName('Logo Presto');
             $d->setPath($logoPrestoFile);
             $d->setCoordinates("{$lastLetter}1");
-            $d->setHeight(34);
+            $d->setHeight(50);
             $d->setOffsetX(6);
-            $d->setOffsetY(8);
+            $d->setOffsetY(4);
             $d->setWorksheet($ws);
         } catch (Exception $e) {
         }
