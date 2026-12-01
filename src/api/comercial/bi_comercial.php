@@ -65,8 +65,13 @@ $tblVnd = "{$domain}_vendedor";
 $tblEmp = "{$domain}_emp_param";
 $tblGc  = "{$domain}_grupo_cliente";
 
+function biSql($query, $params = []) {
+    global $conn;
+    return sql($query, $params, $conn);
+}
+
 function biColunaExiste(string $tabela, string $coluna): bool {
-    $r = sql(
+    $r = biSql(
         "SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2 LIMIT 1",
         [$tabela, $coluna]
     );
@@ -112,7 +117,7 @@ $empHasFlags = biColunaExiste($tblEmp, 'com_vend_desc_icms');
 if (!$empHasFlags) {
     $resP = null;
 } else {
-    $resP = sql(
+    $resP = biSql(
         "SELECT
             COALESCE(com_vend_desc_icms, FALSE)       AS d_icms,
             COALESCE(com_vend_desc_pis_cofins, FALSE) AS d_pis,
@@ -434,7 +439,7 @@ if ($action === 'ctes') {
         LIMIT 3000
     ";
 
-    $r = sql($qLista, $wParams);
+    $r = biSql($qLista, $wParams);
     $linhas = [];
     $tot = ['ctes' => 0, 'frete' => 0.0, 'merc' => 0.0, 'peso' => 0.0, 'volumes' => 0.0];
     if ($r) {
@@ -542,7 +547,7 @@ if ($action === 'comissao_ctes') {
           AND {$compComissao}
         ORDER BY cliente_nome, cte.ser_cte, cte.nro_cte";
 
-    $r = sql($qComissao, $params);
+    $r = biSql($qComissao, $params);
     $linhas = [];
     $tot = ['ctes' => 0, 'frete' => 0.0, 'base_calculo' => 0.0, 'comissao' => 0.0, 'peso' => 0.0, 'merc' => 0.0];
     if ($r) {
@@ -651,6 +656,37 @@ $baseVinc = "
     {$joinGrupoPrin}
     WHERE {$whereSql}";
 
+// O mapa é consultado somente quando a respectiva aba é aberta.
+if ($action === 'comissao_vendedores') {
+    $q = "WITH vincs AS ({$baseVinc})
+          SELECT
+            login,
+            MAX(vendedor_nome) AS nome,
+            COUNT(DISTINCT seq_cte)::int AS ctes,
+            COALESCE(SUM(vlr_frete), 0) AS frete,
+            COALESCE(SUM(base_calculo), 0) AS base_calculo,
+            COALESCE(SUM(comissao), 0) AS comissao
+          FROM vincs
+          WHERE login IS NOT NULL AND login <> '' AND elegivel AND perc_com IS NOT NULL
+          GROUP BY login
+          ORDER BY comissao DESC, frete DESC";
+    $r = biSql($q, $params);
+    $vendedores = [];
+    if ($r) {
+        while ($row = pg_fetch_assoc($r)) {
+            $vendedores[] = [
+                'login'        => $row['login'],
+                'nome'         => $row['nome'],
+                'ctes'         => (int)$row['ctes'],
+                'frete'        => (float)$row['frete'],
+                'base_calculo' => (float)$row['base_calculo'],
+                'comissao'     => (float)$row['comissao'],
+            ];
+        }
+    }
+    respondJson(['success' => true, 'vendedores' => $vendedores]);
+}
+
 // ============================================
 // QUERIES
 // ============================================
@@ -676,7 +712,7 @@ $q = "WITH docs AS ({$baseDoc})
         COALESCE(SUM(volumes), 0)   AS total_volumes,
         COUNT(DISTINCT {$chaveCliente})::int AS clientes_ativos
       FROM docs";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 $k = $r ? pg_fetch_assoc($r) : null;
 $totalCtes   = (int)($k['total_ctes'] ?? 0);
 $totalFrete  = (float)($k['total_frete'] ?? 0);
@@ -688,7 +724,7 @@ $clientesAtivos = (int)($k['clientes_ativos'] ?? 0);
 // ---- Comissão estimada (nível vínculo) ----
 $q = "WITH vincs AS ({$baseVinc})
       SELECT COALESCE(SUM(comissao), 0) AS comissao FROM vincs";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 $comissaoTotal = $r ? (float)(pg_fetch_assoc($r)['comissao'] ?? 0) : 0.0;
 
 // ---- Carteira (total de clientes/grupos vinculados) ----
@@ -701,7 +737,7 @@ if ($login !== '' && $login !== '__todos__') {
 $carteiraChave = $grupoOk ? $grupoKeyCli : "regexp_replace(COALESCE(vcx.cnpj::text, ''), '\\\\D', '', 'g')";
 $q = "SELECT COUNT(DISTINCT {$carteiraChave})::int AS total
       FROM {$tblVc} vcx {$joinGrupoCli} {$carteiraWhere}";
-$r = sql($q, $carteiraParams);
+$r = biSql($q, $carteiraParams);
 $clientesCarteira = $r ? (int)(pg_fetch_assoc($r)['total'] ?? 0) : 0;
 
 $out['kpis'] = [
@@ -725,14 +761,14 @@ $q = "SELECT COALESCE(status, 'D') AS s, COUNT(*)::int AS c FROM (
         FROM {$tblVc} vcx {$joinGrupoCli} {$carteiraWhere}
         ORDER BY {$carteiraChave}
       ) t GROUP BY s";
-$r = sql($q, $carteiraParams);
+$r = biSql($q, $carteiraParams);
 if ($r) { while ($row = pg_fetch_assoc($r)) { $funilClientes[trim((string)$row['s'])] = (int)$row['c']; } }
 
 $funilFrete = [];
 $q = "WITH docs AS ({$baseDoc})
       SELECT status_vc AS s, COUNT(*)::int AS ctes, COALESCE(SUM(vlr_frete), 0) AS frete
       FROM docs GROUP BY status_vc";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 if ($r) { while ($row = pg_fetch_assoc($r)) { $funilFrete[trim((string)$row['s'])] = ['ctes' => (int)$row['ctes'], 'frete' => (float)$row['frete']]; } }
 
 $statusLabels = [
@@ -764,7 +800,7 @@ $q = "WITH docs AS ({$baseDoc})
              COUNT(*)::int AS ctes,
              COALESCE(SUM(vlr_frete), 0) AS frete
       FROM docs GROUP BY periodo, label ORDER BY periodo";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 $evolucao = [];
 $evolIdx = [];
 if ($r) {
@@ -785,7 +821,7 @@ $q = "WITH vincs AS ({$baseVinc})
       SELECT TO_CHAR(data_emissao, '{$fmtPeriodo}') AS periodo,
              COALESCE(SUM(comissao), 0) AS comissao
       FROM vincs GROUP BY periodo";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 if ($r) {
     while ($row = pg_fetch_assoc($r)) {
         $per = $row['periodo'];
@@ -849,7 +885,7 @@ $q = "WITH vincs AS ({$baseVinc})
       WHERE login IS NOT NULL AND login <> ''
       GROUP BY login
       ORDER BY frete DESC";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 $ranking = [];
 $mapFreteTotalRanking = 0.0;
 if ($r) {
@@ -872,38 +908,6 @@ foreach ($ranking as $i => $row) {
 }
 $out['ranking'] = $ranking;
 
-// ---- Mapa de comissionamento (somente CT-es que compõem a comissão) ----
-// Considera apenas CT-es elegíveis às regras do vendedor E com percentual
-// vigente na data de emissão — assim a lista do vendedor bate exatamente com
-// o dialog de CT-es e com os totais exportados para Excel.
-$q = "WITH vincs AS ({$baseVinc})
-      SELECT
-        login,
-        MAX(vendedor_nome) AS nome,
-        COUNT(DISTINCT seq_cte)::int AS ctes,
-        COALESCE(SUM(vlr_frete), 0) AS frete,
-        COALESCE(SUM(base_calculo), 0) AS base_calculo,
-        COALESCE(SUM(comissao), 0)  AS comissao
-      FROM vincs
-      WHERE login IS NOT NULL AND login <> '' AND elegivel AND perc_com IS NOT NULL
-      GROUP BY login
-      ORDER BY comissao DESC, frete DESC";
-$r = sql($q, $params);
-$comissaoVendedores = [];
-if ($r) {
-    while ($row = pg_fetch_assoc($r)) {
-        $comissaoVendedores[] = [
-            'login'        => $row['login'],
-            'nome'         => $row['nome'],
-            'ctes'         => (int)$row['ctes'],
-            'frete'        => (float)$row['frete'],
-            'base_calculo' => (float)$row['base_calculo'],
-            'comissao'     => (float)$row['comissao'],
-        ];
-    }
-}
-$out['comissao_vendedores'] = $comissaoVendedores;
-
 // ---- Top clientes (ou top grupos, conforme a visão) ----
 $q = "WITH docs AS ({$baseDoc})
       SELECT
@@ -918,7 +922,7 @@ $q = "WITH docs AS ({$baseDoc})
       GROUP BY {$chaveCliente}
       ORDER BY frete DESC
       LIMIT 50";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 $topClientes = [];
 if ($r) {
     while ($row = pg_fetch_assoc($r)) {
@@ -941,7 +945,7 @@ $q = "WITH docs AS ({$baseDoc})
              COUNT(*)::int AS ctes,
              COALESCE(SUM(vlr_frete), 0) AS frete
       FROM docs GROUP BY uf ORDER BY frete DESC";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 $porUf = [];
 if ($r) {
     while ($row = pg_fetch_assoc($r)) {
@@ -964,7 +968,7 @@ $q = "SELECT UPPER(BTRIM(u.uf)) AS uf,
       LEFT JOIN cidade c ON UPPER(BTRIM(c.uf)) = UPPER(BTRIM(u.uf))
       GROUP BY UPPER(BTRIM(u.uf)), u.nome, u.regiao
       ORDER BY UPPER(BTRIM(u.uf))";
-$r = sql($q);
+$r = biSql($q);
 $ufsMapa = [];
 if ($r) {
     while ($row = pg_fetch_assoc($r)) {
@@ -988,7 +992,7 @@ $q = "WITH docs AS ({$baseDoc})
              COUNT(*)::int AS ctes,
              COALESCE(SUM(vlr_frete), 0) AS frete
       FROM docs GROUP BY tp ORDER BY frete DESC";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 $porTp = [];
 if ($r) {
     while ($row = pg_fetch_assoc($r)) {
@@ -1034,7 +1038,7 @@ $q = "WITH docs AS ({$baseDoc}),
         LIMIT 1
       ) d ON TRUE
       ORDER BY t.frete DESC";
-$r = sql($q, $params);
+$r = biSql($q, $params);
 $pontos = [];
 if ($r) {
     while ($row = pg_fetch_assoc($r)) {

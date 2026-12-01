@@ -713,6 +713,11 @@ export function BIComercial() {
   const [aba, setAba] = useState<'indicadores' | 'comissao'>('indicadores');
 
   // ---------- Mapa de comissionamento (tabela de vendedores) ----------
+  const [comVendedores, setComVendedores] = useState<ComissaoVendedor[]>([]);
+  const [comLoading, setComLoading] = useState(false);
+  const [comErro, setComErro] = useState('');
+  const [comRetry, setComRetry] = useState(0);
+  const comCacheKeyRef = useRef('');
   const [comSort, setComSort] = useState<{
     key: keyof ComissaoVendedor;
     dir: 'asc' | 'desc';
@@ -788,6 +793,51 @@ export function BIComercial() {
     carregar(aplicado);
     setComPagina(1);
   }, [aplicado, carregar]);
+
+  useEffect(() => {
+    if (aba !== 'comissao') return;
+
+    const cacheKey = JSON.stringify([aplicado, visao]);
+    if (comCacheKeyRef.current === cacheKey) return;
+
+    let cancelado = false;
+    setComLoading(true);
+    setComErro('');
+    setComVendedores([]);
+    setComPagina(1);
+
+    const carregarComissoes = async () => {
+      try {
+        const qs = new URLSearchParams({
+          action: 'comissao_vendedores',
+          ini: aplicado.ini,
+          fim: aplicado.fim,
+          login: aplicado.login || '',
+          tp_frete: aplicado.tpFrete === 'TODOS' ? '' : aplicado.tpFrete,
+          tv: aplicado.tv === 'TODOS' ? '' : aplicado.tv,
+          groupBy: visao,
+        });
+        const res = await apiFetch(`${API}?${qs.toString()}`);
+        if (!res || res.success === false || !Array.isArray(res.vendedores)) {
+          throw new Error(res?.message || 'Falha ao carregar o mapa de comissionamento.');
+        }
+        if (cancelado) return;
+        setComVendedores(res.vendedores as ComissaoVendedor[]);
+        comCacheKeyRef.current = cacheKey;
+      } catch (err: any) {
+        if (cancelado) return;
+        setComErro(err?.message || 'Erro ao carregar o mapa de comissionamento.');
+        toast.error(err?.message || 'Erro ao carregar o mapa de comissionamento.');
+      } finally {
+        if (!cancelado) setComLoading(false);
+      }
+    };
+
+    carregarComissoes();
+    return () => {
+      cancelado = true;
+    };
+  }, [aba, aplicado, visao, comRetry]);
 
   const aplicar = () => setAplicado(filtros);
 
@@ -912,6 +962,24 @@ export function BIComercial() {
     setCteDialogOpen(true);
   }, []);
 
+  const abrirDetalheComissaoCte = useCallback((r: ComissaoCte) => {
+    setCteDialogData({
+      serCte: r.ser_cte,
+      nroCte: r.nro_cte,
+      seqCte: r.seq_cte,
+      tpDocumento: r.tp_documento,
+      emissao: brDate(r.data_emissao),
+      prevEnt: brDate(r.data_entrega),
+      nfiscal: r.nf,
+      pagador: r.cliente_nome,
+      vlrNf: r.vlr_merc,
+      vlrMerc: r.vlr_merc,
+      frete: r.vlr_frete,
+      pesoReal: r.peso_real,
+    });
+    setCteDialogOpen(true);
+  }, []);
+
   const drillSortedRows = useMemo(() => {
     const copy = [...drillRows];
     const mul = drillSort.dir === 'asc' ? 1 : -1;
@@ -1017,8 +1085,6 @@ export function BIComercial() {
 
   // ============ MAPA DE COMISSIONAMENTO ============
   const COM_PER_PAGE = 50;
-
-  const comVendedores = dados?.comissao_vendedores ?? [];
 
   const comOrdenados = useMemo(() => {
     const mul = comSort.dir === 'asc' ? 1 : -1;
@@ -1126,20 +1192,15 @@ export function BIComercial() {
         try {
           json = JSON.parse(responseBody);
           if (json?.message) mensagem = json.message;
-          else {
-            console.error('Falha inesperada ao exportar comissão:', {
-              status: resp.status,
-              contentType,
-              body: responseBody.slice(0, 1200),
-            });
-          }
         } catch {
-          console.error('Resposta inesperada ao exportar comissão:', {
-            status: resp.status,
-            contentType,
-            body: responseBody.slice(0, 1200),
-          });
+          json = null;
         }
+        console.error('Falha ao exportar comissão:', {
+          status: resp.status,
+          contentType,
+          detail: json?.detail,
+          body: json ? undefined : responseBody.slice(0, 1200),
+        });
         toast.error(mensagem);
         return;
       }
@@ -1376,14 +1437,16 @@ export function BIComercial() {
           <TabsList className="w-full h-auto justify-start rounded-none border-b border-slate-200 bg-transparent p-0 dark:border-slate-700">
             <TabsTrigger
               value="indicadores"
-              className="flex-none gap-2 rounded-none border-b-2 border-transparent px-5 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-indigo-500 data-[state=active]:bg-transparent data-[state=active]:text-indigo-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-indigo-400"
+              className="flex-none gap-2 rounded-none border-b-2 border-transparent px-6 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-indigo-500 data-[state=active]:bg-transparent data-[state=active]:text-indigo-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-indigo-400"
             >
+              <TrendingUp className="h-4 w-4" />
               Indicadores
             </TabsTrigger>
             <TabsTrigger
               value="comissao"
-              className="flex-none gap-2 rounded-none border-b-2 border-transparent px-5 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-emerald-500 data-[state=active]:bg-transparent data-[state=active]:text-emerald-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-emerald-400"
+              className="flex-none gap-2 rounded-none border-b-2 border-transparent px-6 py-3 text-sm font-semibold text-slate-500 shadow-none transition-colors hover:text-slate-800 data-[state=active]:border-emerald-500 data-[state=active]:bg-transparent data-[state=active]:text-emerald-600 data-[state=active]:shadow-none dark:text-slate-400 dark:hover:text-slate-200 dark:data-[state=active]:bg-transparent dark:data-[state=active]:text-emerald-400"
             >
+              <Wallet className="h-4 w-4" />
               Mapa de comissionamento
             </TabsTrigger>
           </TabsList>
@@ -1878,14 +1941,24 @@ export function BIComercial() {
 
           {/* ================= ABA 2: MAPA DE COMISSIONAMENTO ================= */}
           <TabsContent value="comissao" className="space-y-4 mt-0">
-            {loading && !dados ? (
+            {comLoading ? (
               <div className="flex items-center justify-center py-24 text-muted-foreground">
                 <Loader2 className="w-5 h-5 mr-2 animate-spin" /> Carregando comissões...
               </div>
-            ) : !dados ? (
+            ) : comErro ? (
               <Card>
-                <CardContent className="py-16 text-center text-muted-foreground">
-                  Não foi possível carregar as comissões do período selecionado.
+                <CardContent className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
+                  <p>Não foi possível carregar as comissões do período selecionado.</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      comCacheKeyRef.current = '';
+                      setComRetry((n) => n + 1);
+                    }}
+                  >
+                    Tentar novamente
+                  </Button>
                 </CardContent>
               </Card>
             ) : (
@@ -2312,35 +2385,33 @@ export function BIComercial() {
                     Nenhum CT-e encontrado para os filtros selecionados.
                   </div>
                 ) : (
-                  <table className="w-full min-w-[1050px] table-fixed text-[10px]">
+                  <table className="w-full min-w-[1050px] table-fixed text-sm">
                     <colgroup>
-                      <col className="w-[15%]" />
-                      <col className="w-[8%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[8%]" />
-                      <col className="w-[8%]" />
+                      <col className="w-[16%]" />
                       <col className="w-[9%]" />
+                      <col className="w-[7%]" />
                       <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[7%]" />
                       <col className="w-[9%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[8%]" />
                     </colgroup>
                     <thead className="sticky top-0 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 z-10">
                       <tr className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">Cliente</th>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">CT-e</th>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">NF</th>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">Emissão</th>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">Entrega</th>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">Liquidação</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Peso (Kg)</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Vlr. NF</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Frete</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Base Calc.</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">% Com.</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">Vlr. Com.</th>
+                        <th className="px-2 py-2 text-left whitespace-nowrap">Cliente</th>
+                        <th className="px-2 py-2 text-left whitespace-nowrap">CT-e</th>
+                        <th className="px-2 py-2 text-left whitespace-nowrap">NF</th>
+                        <th className="px-2 py-2 text-left whitespace-nowrap">Emissão</th>
+                        <th className="px-2 py-2 text-left whitespace-nowrap">Entrega</th>
+                        <th className="px-2 py-2 text-left whitespace-nowrap">Liquidação</th>
+                        <th className="px-2 py-2 text-right whitespace-nowrap">Peso (Kg)</th>
+                        <th className="px-2 py-2 text-right whitespace-nowrap">Frete</th>
+                        <th className="px-2 py-2 text-right whitespace-nowrap">Base Calc.</th>
+                        <th className="px-2 py-2 text-right whitespace-nowrap">% Com.</th>
+                        <th className="px-2 py-2 text-right whitespace-nowrap">Vlr. Com.</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2349,40 +2420,48 @@ export function BIComercial() {
                           key={r.seq_cte}
                           className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
                         >
-                          <td className="px-1.5 py-1.5 text-[10px] text-slate-800 dark:text-slate-200 truncate">
+                          <td className="px-2 py-2 text-slate-800 dark:text-slate-200 truncate">
                             {r.cliente_nome || '—'}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] font-mono whitespace-nowrap text-slate-800 dark:text-slate-200">
-                            {fmtCte(r.ser_cte, r.nro_cte)}
+                          <td className="px-2 py-2 font-mono whitespace-nowrap text-slate-800 dark:text-slate-200">
+                            <span className="inline-flex items-center gap-1.5">
+                              {fmtCte(r.ser_cte, r.nro_cte)}
+                              <button
+                                type="button"
+                                className="rounded p-0.5 text-indigo-500 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300"
+                                onClick={() => abrirDetalheComissaoCte(r)}
+                                title="Detalhes do CT-e"
+                                aria-label={`Detalhes do CT-e ${fmtCte(r.ser_cte, r.nro_cte)}`}
+                              >
+                                <Info className="h-3.5 w-3.5" />
+                              </button>
+                            </span>
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          <td className="px-2 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {r.nf || '—'}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          <td className="px-2 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {fmtDateShort(r.data_emissao) || '—'}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          <td className="px-2 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {fmtDateShort(r.data_entrega) || '—'}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          <td className="px-2 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">
                             {fmtDateShort(r.data_liquidacao) || '—'}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
                             {fmtPeso(r.peso_real)}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
-                            {fmtBRL(r.vlr_merc)}
-                          </td>
-                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
                             {fmtBRL(r.vlr_frete)}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-200">
                             {fmtBRL(r.base_calculo)}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-400">
+                          <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap text-slate-500 dark:text-slate-400">
                             {r.perc_com == null ? '—' : fmtPct(r.perc_com)}
                           </td>
-                          <td className="px-1.5 py-1.5 text-[10px] text-right font-mono tabular-nums whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400">
+                          <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400">
                             {fmtBRL(r.comissao)}
                           </td>
                         </tr>
@@ -2393,41 +2472,37 @@ export function BIComercial() {
               </div>
               {!comCteLoading && comCteRows.length > 0 && (
                 <div className="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 overflow-x-auto">
-                  <table className="w-full min-w-[1050px] table-fixed text-[10px]">
+                  <table className="w-full min-w-[1050px] table-fixed text-sm">
                     <colgroup>
-                      <col className="w-[15%]" />
-                      <col className="w-[8%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[7%]" />
-                      <col className="w-[8%]" />
-                      <col className="w-[8%]" />
+                      <col className="w-[16%]" />
                       <col className="w-[9%]" />
+                      <col className="w-[7%]" />
                       <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[10%]" />
+                      <col className="w-[7%]" />
                       <col className="w-[9%]" />
-                      <col className="w-[6%]" />
-                      <col className="w-[8%]" />
                     </colgroup>
                     <tbody>
                       <tr className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        <td className="px-1.5 py-2 whitespace-nowrap" colSpan={1}>
+                        <td className="px-2 py-2 whitespace-nowrap">
                           TOTAL · {fmtNum(comCteTotais.ctes)} CT-es
                         </td>
-                        <td className="px-1.5 py-2" colSpan={5} />
-                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-2 py-2" colSpan={5} />
+                        <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                           {fmtPeso(comCteTotais.peso)}
                         </td>
-                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
-                          {fmtBRL(comCteTotais.merc)}
-                        </td>
-                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                           {fmtBRL(comCteTotais.frete)}
                         </td>
-                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                           {fmtBRL(comCteTotais.base_calculo)}
                         </td>
-                        <td className="px-1.5 py-2" />
-                        <td className="px-1.5 py-2 text-right font-mono tabular-nums whitespace-nowrap text-emerald-600 dark:text-emerald-400">
+                        <td className="px-2 py-2" />
+                        <td className="px-2 py-2 text-right font-mono tabular-nums whitespace-nowrap text-emerald-600 dark:text-emerald-400">
                           {fmtBRL(comCteTotais.comissao)}
                         </td>
                       </tr>

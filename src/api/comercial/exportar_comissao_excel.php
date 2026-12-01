@@ -17,18 +17,6 @@
  *     analitica  → 1 aba por vendedor, com os CT-es que compõem a comissão
  * ============================================
  */
-ini_set('display_errors', '0');
-error_reporting(0);
-ini_set('memory_limit', '512M');
-set_time_limit(0);
-
-while (ob_get_level()) {
-    ob_end_clean();
-}
-ob_start();
-
-require_once __DIR__ . '/../../config/phpspreadsheet_loader.php';
-
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -39,9 +27,41 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 
+ini_set('display_errors', '0');
+error_reporting(0);
+ini_set('memory_limit', '512M');
+set_time_limit(0);
+
+while (ob_get_level()) {
+    ob_end_clean();
+}
+ob_start();
+
+$exportFatalTratado = false;
+register_shutdown_function(static function () use (&$exportFatalTratado): void {
+    if ($exportFatalTratado) return;
+    $erro = error_get_last();
+    $tiposFatais = [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR];
+    if (!$erro || !in_array($erro['type'], $tiposFatais, true)) return;
+
+    error_log('[exportar_comissao_excel] Fatal PHP: ' . $erro['message'] . ' em ' . $erro['file'] . ':' . $erro['line']);
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+    }
+    echo json_encode([
+        'success' => false,
+        'message' => 'Não foi possível gerar a planilha Excel. Tente novamente.',
+    ], JSON_UNESCAPED_UNICODE);
+});
+
 require_once __DIR__ . '/../config.php';
 
-set_exception_handler(static function (Throwable $e): void {
+set_exception_handler(static function (Throwable $e) use (&$exportFatalTratado): void {
+    $exportFatalTratado = true;
     error_log('[exportar_comissao_excel] ' . $e->getMessage());
     while (ob_get_level() > 0) {
         ob_end_clean();
@@ -51,9 +71,12 @@ set_exception_handler(static function (Throwable $e): void {
     echo json_encode([
         'success' => false,
         'message' => 'Não foi possível gerar a planilha Excel. Tente novamente.',
+        'detail' => $e->getMessage(),
     ], JSON_UNESCAPED_UNICODE);
     exit;
 });
+
+require_once __DIR__ . '/../../config/phpspreadsheet_loader.php';
 
 handleOptionsRequest();
 validateRequestMethod('POST');
@@ -72,9 +95,11 @@ $tblVc  = "{$domain}_vendedor_cliente";
 $tblVnd = "{$domain}_vendedor";
 
 function excelColunaExiste(string $tabela, string $coluna): bool {
+    global $conn;
     $r = sql(
         "SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2 LIMIT 1",
-        [$tabela, $coluna]
+        [$tabela, $coluna],
+        $conn
     );
     return $r && pg_num_rows($r) > 0;
 }
@@ -218,7 +243,7 @@ $qVend = "WITH vincs AS (
     GROUP BY login
     ORDER BY comissao DESC, frete DESC";
 
-$rVend = sql($qVend, $params);
+$rVend = sql($qVend, $params, $conn);
 $vendedores = [];
 if ($rVend) {
     while ($row = pg_fetch_assoc($rVend)) {
@@ -270,7 +295,7 @@ if ($tipo === 'analitica') {
           AND {$compComissao}
         ORDER BY login, cliente_nome, cte.ser_cte, cte.nro_cte";
 
-    $rCtes = sql($qCtes, $params);
+    $rCtes = sql($qCtes, $params, $conn);
     if ($rCtes) {
         while ($row = pg_fetch_assoc($rCtes)) {
             $lg = (string)$row['login'];
