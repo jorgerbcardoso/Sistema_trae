@@ -184,7 +184,9 @@ $qVend = "WITH vincs AS (
             cte.seq_cte,
             COALESCE(cte.vlr_frete, 0) AS vlr_frete,
             {$baseCalcExpr} AS base_calculo,
-            {$comExpr} AS comissao
+            {$comExpr} AS comissao,
+            ({$elig}) AS elegivel,
+            ({$percExpr}) AS perc_com
         FROM {$tblCte} cte
         INNER JOIN {$tblVc} vc ON {$cnpjVc} = {$cnpjPag}
         LEFT  JOIN {$tblVnd} v ON LOWER(v.login) = LOWER(vc.login)
@@ -198,7 +200,7 @@ $qVend = "WITH vincs AS (
         COALESCE(SUM(base_calculo), 0) AS base_calculo,
         COALESCE(SUM(comissao), 0) AS comissao
     FROM vincs
-    WHERE login IS NOT NULL AND login <> '' AND {$compComissao}
+    WHERE login IS NOT NULL AND login <> '' AND elegivel AND perc_com IS NOT NULL
     GROUP BY login
     ORDER BY comissao DESC, frete DESC";
 

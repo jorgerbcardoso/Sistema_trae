@@ -641,7 +641,9 @@ $baseVinc = "
         COALESCE(v.nome, vc.login) AS vendedor_nome,
         COALESCE(cte.vlr_frete, 0) AS vlr_frete,
         {$baseCalcExpr} AS base_calculo,
-        {$comExpr} AS comissao
+        {$comExpr} AS comissao,
+        ({$elig}) AS elegivel,
+        ({$percExpr}) AS perc_com
     FROM {$tblCte} cte
     INNER JOIN {$tblVc} vc ON {$cnpjVc} = {$cnpjPag}
     LEFT  JOIN {$tblVnd} v ON LOWER(v.login) = LOWER(vc.login)
@@ -835,7 +837,6 @@ $out['ranking'] = $ranking;
 // Considera apenas CT-es elegíveis às regras do vendedor E com percentual
 // vigente na data de emissão — assim a lista do vendedor bate exatamente com
 // o dialog de CT-es e com os totais exportados para Excel.
-$compComissao = "({$elig}) AND ({$percExpr}) IS NOT NULL";
 $q = "WITH vincs AS ({$baseVinc})
       SELECT
         login,
@@ -845,7 +846,7 @@ $q = "WITH vincs AS ({$baseVinc})
         COALESCE(SUM(base_calculo), 0) AS base_calculo,
         COALESCE(SUM(comissao), 0)  AS comissao
       FROM vincs
-      WHERE login IS NOT NULL AND login <> '' AND {$compComissao}
+      WHERE login IS NOT NULL AND login <> '' AND elegivel AND perc_com IS NOT NULL
       GROUP BY login
       ORDER BY comissao DESC, frete DESC";
 $r = sql($q, $params);
