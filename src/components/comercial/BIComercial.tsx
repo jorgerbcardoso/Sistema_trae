@@ -476,6 +476,7 @@ function useLeafletUfChoropleth(
   containerRef: React.RefObject<HTMLDivElement | null>,
   porUf: UfItem[],
   active: boolean,
+  visible: boolean,
   isDark: boolean,
   onDrill?: (uf: string) => void
 ): string {
@@ -535,11 +536,22 @@ function useLeafletUfChoropleth(
   }, [active]);
 
   useEffect(() => {
-    if (!loaded || !active || !geo || !containerRef.current) return;
+    if (!loaded || !active || !visible || !geo || !containerRef.current) return;
     const L = window.L;
     if (!L) {
       setMapError('Não foi possível inicializar o mapa.');
       return;
+    }
+
+    const host = containerRef.current;
+    // Ao trocar de aba, o Radix desmonta o conteúdo inativo e o container do mapa
+    // é substituído por um novo nó. Nesse caso, descarta o mapa antigo (que ficou
+    // preso a um nó removido do DOM) para recriá-lo no container atual.
+    if (mapRef.current && mapRef.current.getContainer() !== host) {
+      try { mapRef.current.remove(); } catch { /* noop */ }
+      mapRef.current = null;
+      layerRef.current = null;
+      annotationRef.current = null;
     }
 
     if (!mapRef.current) {
@@ -664,7 +676,7 @@ function useLeafletUfChoropleth(
     }, 250);
 
     return () => clearTimeout(t);
-  }, [loaded, active, geo, porUf, isDark, onDrill]);
+  }, [loaded, active, visible, geo, porUf, isDark, onDrill]);
 
   useEffect(() => {
     return () => {
@@ -1250,6 +1262,7 @@ export function BIComercial() {
     mapaRef,
     ufsMapa,
     !!dados && ufsMapa.length > 0,
+    aba === 'indicadores',
     isDark,
     abrirDrillUf
   );
