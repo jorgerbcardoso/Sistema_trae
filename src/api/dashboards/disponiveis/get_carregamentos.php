@@ -591,7 +591,7 @@ foreach ($carregamentos as &$c) {
         }
     }
 
-    if (!$forcarManual) {
+    if (!$forcarManual || $origem === 'MANUAL') {
         foreach ($destinos as $d) {
             $d = strtoupper(trim((string)$d));
             if ($d === '') continue;
@@ -944,7 +944,8 @@ $recalcDestinosCardFromCtes = function(array &$c) {
     $origem = strtoupper(trim((string)($c['origem_criacao'] ?? '')));
     $adiado = (bool)($c['adiado'] ?? false);
     $forcarManual = ($origem === 'MANUAL') || $adiado;
-    if ($forcarManual) return;
+    $mesclarDestinosManual = $origem === 'MANUAL';
+    if ($forcarManual && !$mesclarDestinosManual) return;
 
     $destFinal = strtoupper(trim((string)($c['destino'] ?? '')));
     $out = [];
@@ -961,7 +962,7 @@ $recalcDestinosCardFromCtes = function(array &$c) {
         }
     }
 
-    if (count($out) === 0) {
+    if ($mesclarDestinosManual || count($out) === 0) {
         $paradasStr = strtoupper(trim((string)($c['paradas'] ?? '')));
         $parts = $paradasStr !== '' ? preg_split('/[,\s;]+/', $paradasStr) : [];
         if (is_array($parts)) {

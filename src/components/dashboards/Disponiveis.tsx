@@ -927,8 +927,7 @@ function TabelaCtes({
                         type="button"
                         className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono whitespace-nowrap ${ocorToneClass(cte.tipoUltOcor ?? '', tem)}`}
                         title={title}
-                        onClick={(e) => { e.stopPropagation(); }}
-                        onDoubleClick={(e) => {
+                        onClick={(e) => {
                           e.stopPropagation();
                           setOcorDialogCte(cte);
                           setOcorDialogOpen(true);
@@ -1751,7 +1750,17 @@ function TabelaEntrega({
                 <td className="px-3 py-2 text-slate-700 dark:text-slate-300 max-w-[80px] truncate">{cte.pagador}</td>
                 <td className="px-3 py-2 text-slate-700 dark:text-slate-300 max-w-[80px] truncate">{cte.destinatario}</td>
                 <td className="px-3 py-2 text-slate-600 dark:text-slate-400 whitespace-nowrap">{cte.cidade}</td>
-                <td className="px-3 py-2 text-slate-600 dark:text-slate-400 whitespace-nowrap">{formatarDataTabelaSemAno(cte.prevEnt)}</td>
+                <td className="px-3 py-2 text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                  {(() => {
+                    const prevEnt = formatarDataTabelaSemAno(cte.prevEnt);
+                    const agendado = formatAgendamento(cte.agendamento, (cte as any).data_prev_ent) !== '-';
+                    return agendado ? (
+                      <span className="inline-flex items-center px-1 py-0 rounded-sm text-[10px] leading-3 font-medium bg-violet-100 dark:bg-violet-900/35 text-violet-700 dark:text-violet-200 border border-violet-200 dark:border-violet-800">
+                        {prevEnt}
+                      </span>
+                    ) : prevEnt;
+                  })()}
+                </td>
                 <td className="px-3 py-2 text-slate-600 dark:text-slate-400 whitespace-nowrap">
                   {(() => {
                     const txt = formatAgendamento(cte.agendamento, (cte as any).data_prev_ent);
@@ -2046,6 +2055,7 @@ function GrupoSetorCard({
 interface CarregamentoAreaProps {
   abaAtiva: 'transferencia' | 'entrega' | 'todos';
   sigla: string;
+  isBNR: boolean;
   loginUsuario: string;
   carregamentos: Carregamento[];
   ctesDisponiveisEntrega: any[];
@@ -6027,17 +6037,14 @@ function ModalDadosOrdemCarregamento({
                   <div className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
                     Previsão Frota{calcTipoVeiculo ? ` - ${calcTipoVeiculo}` : ''}
                   </div>
-                  <div className="text-[11px] text-amber-900/70 dark:text-amber-200/70 font-mono">
-                    {fmtKm(calc.kmTotal)} km
+                  <div className="flex items-center justify-end gap-2 text-[10px] text-amber-900/70 dark:text-amber-200/70 font-mono whitespace-nowrap">
+                    <span>Ida: {fmtKm(calc.kmIda)} km</span>
+                    <span>Volta: {fmtKm(calc.kmVolta)} km</span>
+                    <span className="font-semibold">Total: {fmtKm(calc.kmTotal)} km</span>
                   </div>
                 </div>
                 <div className="mt-2 text-lg font-extrabold text-amber-900 dark:text-amber-200 tabular-nums">
                   {calc.totalFrota.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-amber-900/80 dark:text-amber-200/80 font-mono">
-                  <span>Ida: {fmtKm(calc.kmIda)} km</span>
-                  <span>Retorno: {fmtKm(calc.kmVolta)} km</span>
-                  <span className="font-semibold">Total: {fmtKm(calc.kmTotal)} km</span>
                 </div>
                 <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-amber-900/80 dark:text-amber-200/80">
                   <div className="flex justify-between gap-2"><span>Combustível</span><span className="font-mono">{calc.custoComb.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
@@ -8008,7 +8015,7 @@ function ModalRotaCarregamento({
     const totPesoCalc = list.reduce((s, c) => s + (Number((c as any).pesoCalc ?? 0) || 0), 0);
     const totFreteDisp = list.reduce((s, c) => s + (Number((c as any).freteDisp ?? 0) || 0), 0);
     const gridCols = rotaMaximizada
-      ? 'grid-cols-[minmax(84px,auto)_56px_minmax(0,1fr)_minmax(0,1fr)_44px_44px_minmax(0,1fr)_44px_58px_64px_72px_64px_72px]'
+      ? 'grid-cols-[minmax(84px,auto)_56px_minmax(0,1fr)_minmax(0,1fr)_44px_44px_minmax(0,1fr)_44px_58px_64px_64px_72px_72px]'
       : 'grid-cols-[minmax(84px,auto)_minmax(0,1fr)_minmax(0,1fr)_44px_44px_minmax(0,1fr)_64px_72px]';
     return (
       <div className="mt-2">
@@ -8038,10 +8045,10 @@ function ModalRotaCarregamento({
             <button type="button" className="text-right hover:text-slate-800 dark:hover:text-slate-100" onClick={() => toggleCteRotaSort('peso')}>
               Peso (kg){cteRotaSortKey === 'peso' ? (cteRotaSortDir === 'asc' ? <ChevronDown className="w-3 h-3 inline ml-1 rotate-180" /> : <ChevronDown className="w-3 h-3 inline ml-1" />) : null}
             </button>
+            {rotaMaximizada ? <span className="text-right">Peso Cálc.</span> : null}
             <button type="button" className="text-right hover:text-slate-800 dark:hover:text-slate-100" onClick={() => toggleCteRotaSort('frete')}>
               Frete (R$){cteRotaSortKey === 'frete' ? (cteRotaSortDir === 'asc' ? <ChevronDown className="w-3 h-3 inline ml-1 rotate-180" /> : <ChevronDown className="w-3 h-3 inline ml-1" />) : null}
             </button>
-            {rotaMaximizada ? <span className="text-right">Peso Cálc.</span> : null}
             {rotaMaximizada ? <span className="text-right">Frete Disp.</span> : null}
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -8057,8 +8064,8 @@ function ModalRotaCarregamento({
                 {rotaMaximizada ? <span className="text-right font-mono text-slate-700 dark:text-slate-200">{fmtIntBR(Number((c as any).qtde_vol ?? 0) || 0)}</span> : null}
                 {rotaMaximizada ? <span className="text-right font-mono text-slate-700 dark:text-slate-200">{fmtNumBR(Number((c as any).cubagem ?? 0) || 0, 3, 3)}</span> : null}
                 <span className="text-right font-mono text-slate-700 dark:text-slate-200">{(Number(c.peso ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
-                <span className="text-right font-mono text-slate-700 dark:text-slate-200">{(Number(c.frete ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 {rotaMaximizada ? <span className="text-right font-mono text-slate-700 dark:text-slate-200">{(Number((c as any).pesoCalc ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span> : null}
+                <span className="text-right font-mono text-slate-700 dark:text-slate-200">{(Number(c.frete ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 {rotaMaximizada ? <span className="text-right font-mono text-emerald-700 dark:text-emerald-300">{(Number((c as any).freteDisp ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> : null}
               </div>
             ))}
@@ -8075,8 +8082,8 @@ function ModalRotaCarregamento({
             {rotaMaximizada ? <span className="text-right font-mono">{fmtIntBR(totVol)}</span> : null}
             {rotaMaximizada ? <span className="text-right font-mono">{fmtNumBR(totCub, 3, 3)}</span> : null}
             <span className="text-right font-mono">{totPeso.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
-            <span className="text-right font-mono">{totFrete.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             {rotaMaximizada ? <span className="text-right font-mono">{totPesoCalc.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span> : null}
+            <span className="text-right font-mono">{totFrete.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             {rotaMaximizada ? <span className="text-right font-mono text-emerald-700 dark:text-emerald-300">{totFreteDisp.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> : null}
           </div>
         </div>
@@ -9100,6 +9107,7 @@ function ModalCarregamentoAutomaticoEntrega({
 function CarregamentoArea({
   abaAtiva,
   sigla,
+  isBNR,
   loginUsuario,
   carregamentos,
   ctesDisponiveisEntrega,
@@ -15436,6 +15444,7 @@ export function Disponiveis() {
           <CarregamentoArea
             abaAtiva={abaAtiva}
             sigla={sigla}
+            isBNR={isBNR}
             loginUsuario={String(user?.username ?? '')}
             carregamentos={carregamentos}
             ctesDisponiveisEntrega={ctesEntregaFiltrados}
