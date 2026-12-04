@@ -16,9 +16,10 @@ interface FilterSelectVeiculoProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  disabled?: boolean;
 }
 
-export function FilterSelectVeiculo({ value, onChange, placeholder = 'Digite placa, marca, modelo, tipo ou proprietário' }: FilterSelectVeiculoProps) {
+export function FilterSelectVeiculo({ value, onChange, placeholder = 'Digite placa, marca, modelo, tipo ou proprietário', disabled = false }: FilterSelectVeiculoProps) {
   const [search, setSearch] = useState(value);
   const [veiculos, setVeiculos] = useState<Veiculo[]>([]);
   const [loading, setLoading] = useState(false);
@@ -43,18 +44,23 @@ export function FilterSelectVeiculo({ value, onChange, placeholder = 'Digite pla
   // Se search preenchido → buscar filtrado
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (showDropdown) {
+      if (showDropdown && !disabled) {
         searchVeiculos(search);
       }
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [search, showDropdown]);
+  }, [search, showDropdown, disabled]);
 
   // Atualizar search quando value externo mudar
   useEffect(() => {
     setSearch(value);
   }, [value]);
+
+  // Fechar dropdown quando desabilitado
+  useEffect(() => {
+    if (disabled) setShowDropdown(false);
+  }, [disabled]);
 
   const searchVeiculos = async (term: string) => {
     setLoading(true);
@@ -115,16 +121,18 @@ export function FilterSelectVeiculo({ value, onChange, placeholder = 'Digite pla
           type="text"
           value={search}
           onChange={handleInputChange}
+          disabled={disabled}
           onFocus={() => {
             // ✅ CRÍTICO: Ao clicar, abrir dropdown
             // O useEffect vai cuidar de buscar os veículos
+            if (disabled) return;
             setShowDropdown(true);
           }}
           placeholder={placeholder}
-          className="pl-10 pr-20 dark:bg-slate-800 dark:border-slate-700 placeholder:normal-case uppercase"
+          className="pl-10 pr-20 dark:bg-slate-800 dark:border-slate-700 placeholder:normal-case uppercase disabled:opacity-60 disabled:cursor-not-allowed"
           maxLength={7}
         />
-        {search && (
+        {search && !disabled && (
           <button
             type="button"
             onClick={handleClear}

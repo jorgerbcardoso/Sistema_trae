@@ -20,7 +20,8 @@ if (empty($sigla) || !preg_match('/^[a-zA-Z0-9_]+$/', $domain)) {
 }
 
 function destinoBloqueadoRve(string $domain, string $siglaAtual, string $destino): bool {
-    if (strtoupper(trim($domain)) !== 'RVE') return false;
+    $d = strtoupper(trim($domain));
+    if ($d !== 'RVE' && $d !== 'BNR') return false;
 
     $siglaAtual = strtoupper(trim($siglaAtual));
     $destino = strtoupper(trim($destino));

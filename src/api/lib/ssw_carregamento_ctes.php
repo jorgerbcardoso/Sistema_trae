@@ -222,7 +222,7 @@ function ssw_restore_ctes_carregamento($conn, string $domain, string $unidade, s
 
     $qtdPresto = 0;
     try {
-        $filtroSerieRve = (strtoupper($domain) === 'RVE') ? " AND UPPER(COALESCE(ser_cte, '')) <> 'SAS'" : "";
+        $filtroSerieRve = (in_array(strtoupper($domain), ['RVE', 'BNR'], true)) ? " AND UPPER(COALESCE(ser_cte, '')) <> 'SAS'" : "";
         $resQtd = sql(
             "SELECT COUNT(*) AS qtd
              FROM {$tabela}

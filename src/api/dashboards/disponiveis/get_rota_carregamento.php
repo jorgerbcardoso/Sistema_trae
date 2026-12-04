@@ -120,6 +120,11 @@ $hasLocEntDif = $cteOk && $colExists($conn, $tblCte, 'loc_ent_dif');
 $hasLocDifEnt = $cteOk && $colExists($conn, $tblCte, 'loc_dif_ent');
 $hasCnpjEmit = $cteOk && $colExists($conn, $tblCte, 'cnpj_emit');
 $hasNfs = $cteOk && $colExists($conn, $tblCte, 'nfs');
+$hasPesoCalcCte = $cteOk && $colExists($conn, $tblCte, 'peso_calc');
+$hasSetorCteCar = $colExists($conn, $tblCar, 'setor_cte');
+$hasSetoresEntregaCar = $colExists($conn, $tblCar, 'setores_entrega');
+$tblFreteDisp = "{$domain}_frete_disponivel";
+$fdOk = $tableExists($conn, $tblFreteDisp);
 
 $joinCte = $cteOk ? "
         LEFT JOIN {$tblCte} cte
@@ -153,6 +158,17 @@ $selCnpjEmit = $hasCnpjEmit ? "COALESCE(cte.cnpj_emit, '') AS cnpj_emit," : "'' 
 $selNfs = $hasNfs ? "COALESCE(cte.nfs, '') AS nfs," : "'' AS nfs,";
 $selCliLat = ($clienteOk && $colExists($conn, $tblCliente, 'latitude_entrega') && $hasCnpjEmit) ? "cli.latitude_entrega AS cli_latitude_entrega," : "NULL AS cli_latitude_entrega,";
 $selCliLng = ($clienteOk && $colExists($conn, $tblCliente, 'longitude_entrega') && $hasCnpjEmit) ? "cli.longitude_entrega AS cli_longitude_entrega" : "NULL AS cli_longitude_entrega";
+$selSetorCteCar = $hasSetorCteCar ? "COALESCE(car.setor_cte, '') AS setor_cte," : "'' AS setor_cte,";
+$selSetoresEntregaCar = $hasSetoresEntregaCar ? "COALESCE(car.setores_entrega, '') AS setores_entrega," : "'' AS setores_entrega,";
+$selPesoCalc = $hasPesoCalcCte ? "COALESCE(cte.peso_calc, 0) AS peso_calc," : "0::numeric AS peso_calc,";
+$selFreteDisp = $fdOk
+    ? "COALESCE(car.vlr_frete_cte, 0) * (COALESCE(fd.percentual, 100)::numeric / 100.0) AS frete_disponivel,"
+    : "COALESCE(car.vlr_frete_cte, 0) AS frete_disponivel,";
+$joinFd = $fdOk ? "
+        LEFT JOIN {$tblFreteDisp} fd
+               ON fd.sigla_emit = car.ser_cte
+              AND fd.sigla_carregamento = \$1
+" : "";
 
 $carRow = null;
 try {
@@ -236,6 +252,10 @@ try {
             COALESCE(car.peso_cte, 0) AS peso,
             COALESCE(car.cubagem_cte, 0) AS cubagem,
             COALESCE(car.qtde_vol_cte, 0) AS qtde_vol,
+            {$selSetorCteCar}
+            {$selSetoresEntregaCar}
+            {$selPesoCalc}
+            {$selFreteDisp}
             {$selSeqCidadeEntr}
             {$selCepEntrega}
             {$selEnderecoEntrega}
@@ -251,6 +271,7 @@ try {
             {$selCliLng}
         FROM {$tblCar} car
         {$joinCte}
+        {$joinFd}
         {$joinCliente}
         {$joinCidade}
         WHERE car.unidade = $1
@@ -282,6 +303,10 @@ try {
             'peso' => ($r['peso'] !== null && $r['peso'] !== '') ? (float)$r['peso'] : 0.0,
             'cubagem' => ($r['cubagem'] !== null && $r['cubagem'] !== '') ? (float)$r['cubagem'] : 0.0,
             'qtde_vol' => ($r['qtde_vol'] !== null && $r['qtde_vol'] !== '') ? (int)$r['qtde_vol'] : 0,
+            'setor_cte' => strtoupper(trim((string)($r['setor_cte'] ?? ''))),
+            'setores_entrega' => strtoupper(trim((string)($r['setores_entrega'] ?? ''))),
+            'peso_calc' => ($r['peso_calc'] !== null && $r['peso_calc'] !== '') ? (float)$r['peso_calc'] : 0.0,
+            'frete_disponivel' => ($r['frete_disponivel'] !== null && $r['frete_disponivel'] !== '') ? (float)$r['frete_disponivel'] : 0.0,
             'nfs' => (string)($r['nfs'] ?? ''),
             'cep_entrega' => (string)($r['cep_entrega'] ?? ''),
             'endereco_entrega' => (string)($r['endereco_entrega'] ?? ''),

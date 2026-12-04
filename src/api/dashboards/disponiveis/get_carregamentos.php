@@ -62,6 +62,10 @@ $tabelaUnidade      = "{$domain}_unidade";
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS ajudantes VARCHAR(120)");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS doca VARCHAR(20)");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS custo_entrega NUMERIC");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS data_impressao DATE");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS hora_impressa TIME");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS login_impressao VARCHAR(60)");
 
 $seqName = "{$domain}_seq_carregamento_seq";
 @pg_query($conn, "CREATE SEQUENCE IF NOT EXISTS {$seqName}");
@@ -73,7 +77,7 @@ if ($dias <= 0) $dias = 30;
 if ($dias > 90) $dias = 90;
 $dataInicio = date('Y-m-d', strtotime('-' . ($dias - 1) . ' days'));
 
-$filtroSerieRve = (strtoupper($domain) === 'RVE') ? " AND UPPER(COALESCE(c.ser_cte, '')) <> 'SAS'" : "";
+$filtroSerieRve = (in_array(strtoupper($domain), ['RVE', 'BNR'], true)) ? " AND UPPER(COALESCE(c.ser_cte, '')) <> 'SAS'" : "";
 
 // ─── Metadados/join da tabela de CT-es (usado no select base e nas re-agregações) ─
 $tblCte  = "{$domain}_cte";
@@ -128,6 +132,9 @@ $joinCteMatch = $hasSeqCte
     ");
 // Cubagem do documento: fallback quando a cubagem gravada no carregamento for 0
 $selCubDoc = $cteCol('cubagem') ? "COALESCE(cte.cubagem, 0)" : "0";
+$selBnrMercCrit = (strtoupper($domain) === 'BNR' && $cteCol('cnpj_emit') && $cteCol('vlr_merc'))
+    ? "BOOL_OR(regexp_replace(COALESCE(cte.cnpj_emit::text, ''), '\\\\D', '', 'g') = '88933114003827' AND COALESCE(cte.vlr_merc, 0) >= 300000) AS bnr_merc_critico,"
+    : "FALSE AS bnr_merc_critico,";
 
 $sqlCarregamentos = "
     SELECT
@@ -163,6 +170,7 @@ $sqlCarregamentos = "
         MIN(c.hora_inicio_bipagem) AS hora_inicio_bipagem,
         COALESCE(SUM(COALESCE(c.vlr_frete_cte, 0)), 0) AS total_frete,
         COALESCE(SUM(COALESCE(c.vlr_merc_cte, 0)), 0)  AS total_mercadoria,
+        {$selBnrMercCrit}
         COALESCE(SUM(COALESCE(c.peso_cte, 0)), 0)      AS total_peso,
         COALESCE(SUM(COALESCE(NULLIF(c.cubagem_cte, 0), {$selCubDoc})), 0) AS total_cubagem,
         MIN((c.data_inclusao::timestamp + c.hora_inclusao::time)) AS inicio_ts,
@@ -188,6 +196,9 @@ $sqlCarregamentos = "
         cap.custo_entrega,
         COALESCE(cap.simulado, FALSE) AS simulado,
         MAX(cap.tp_carregamento) AS tp_carregamento,
+        MAX(cap.data_impressao) AS data_impressao,
+        MAX(cap.hora_impressa) AS hora_impressa,
+        MAX(cap.login_impressao) AS login_impressao,
         cap.seq_carregamento_conjunto
     FROM {$tabelaCarregamento} c
     LEFT JOIN {$tabelaVeiculo} v
@@ -294,6 +305,7 @@ while ($resCarregamentos && ($row = pg_fetch_assoc($resCarregamentos))) {
         'total_frete_cif'  => null,
         'total_frete_fob'  => null,
         'total_mercadoria' => (float)($row['total_mercadoria'] ?? 0),
+        'bnr_merc_critico' => ((string)($row['bnr_merc_critico'] ?? '') === 't'),
         'total_peso'       => (float)($row['total_peso'] ?? 0),
         'total_cubagem'    => (float)($row['total_cubagem'] ?? 0),
         'data_criacao'     => $dataCriacao,
@@ -302,6 +314,9 @@ while ($resCarregamentos && ($row = pg_fetch_assoc($resCarregamentos))) {
         'data_finalizacao' => $dataFinal,
         'hora_finalizacao' => $horaFinal,
         'login_finalizacao' => $row['login_finalizacao'] ?? null,
+        'data_impressao'   => ($row['data_impressao'] ?? null),
+        'hora_impressa'    => ($row['hora_impressa'] ?? null),
+        'login_impressao'  => (isset($row['login_impressao']) && trim((string)$row['login_impressao']) !== '') ? trim((string)$row['login_impressao']) : null,
         'adiado'           => ((string)($row['adiado'] ?? '') === 't'),
         'nro_linha'        => ($row['nro_linha'] !== null && $row['nro_linha'] !== '') ? (int)$row['nro_linha'] : null,
         'capacidade_ton'   => $capTon,
@@ -417,6 +432,76 @@ if (count($linhasMap) > 0) {
     }
     unset($c);
 }
+
+$normCsvSiglas = static function(string $csv): string {
+    $csv = strtoupper(trim((string)$csv));
+    if ($csv === '') return '';
+    $parts = preg_split('/[,\s;]+/', $csv);
+    if (!is_array($parts)) return '';
+    $out = [];
+    $seen = [];
+    foreach ($parts as $p) {
+        $u = strtoupper(trim((string)$p));
+        if ($u === '' || !preg_match('/^[A-Z0-9]{2,5}$/', $u)) continue;
+        if (isset($seen[$u])) continue;
+        $seen[$u] = true;
+        $out[] = $u;
+    }
+    return implode(',', $out);
+};
+
+$linhasPorRota = [];
+try {
+    $resAllLin = sql(
+        "SELECT nro_linha, COALESCE(nome, '') AS nome, COALESCE(sigla_dest, '') AS sigla_dest, COALESCE(unidades, '') AS unidades
+         FROM {$tabelaLinha}
+         WHERE sigla_emit = $1",
+        [$unidade],
+        $conn
+    );
+    while ($resAllLin && ($r = pg_fetch_assoc($resAllLin))) {
+        $n = (int)($r['nro_linha'] ?? 0);
+        if ($n <= 0) continue;
+        $dest = strtoupper(trim((string)($r['sigla_dest'] ?? '')));
+        if ($dest === '') continue;
+        $key = $normCsvSiglas((string)($r['unidades'] ?? '')) . '>' . $dest;
+        $linhasPorRota[$key] = [
+            'nro_linha' => $n,
+            'linha_nome' => (string)($r['nome'] ?? ''),
+            'linha_dest' => $dest,
+            'linha_unidades' => (string)($r['unidades'] ?? ''),
+        ];
+    }
+} catch (Exception $e) {
+    $linhasPorRota = [];
+}
+
+foreach ($carregamentos as &$c) {
+    $tp = strtoupper(trim((string)($c['tp_carregamento'] ?? '')));
+    $seq = (int)($c['seq_carregamento'] ?? 0);
+    $n = (int)($c['nro_linha'] ?? 0);
+    $destFinal = strtoupper(trim((string)($c['destino'] ?? '')));
+    if ($tp !== 'T' || $seq <= 0 || $destFinal === '' || $n > 0) continue;
+    $key = $normCsvSiglas((string)($c['paradas'] ?? '')) . '>' . $destFinal;
+    if (!isset($linhasPorRota[$key])) continue;
+    $match = $linhasPorRota[$key];
+    $c['nro_linha'] = (int)($match['nro_linha'] ?? 0) ?: null;
+    $c['linha_nome'] = (string)($match['linha_nome'] ?? '');
+    $c['linha_dest'] = (string)($match['linha_dest'] ?? '');
+    $c['linha_unidades'] = (string)($match['linha_unidades'] ?? '');
+    try {
+        sql(
+            "UPDATE {$tabelaCap}
+             SET nro_linha = $3
+             WHERE unidade = $1
+               AND seq_carregamento = $2
+               AND (nro_linha IS NULL OR nro_linha = 0)",
+            [$unidade, $seq, (int)($match['nro_linha'] ?? 0)],
+            $conn
+        );
+    } catch (Exception $e) {}
+}
+unset($c);
 foreach ($carregamentos as &$c) {
     $destinoFinal = strtoupper(trim((string)($c['destino'] ?? '')));
     $hub = null;
@@ -455,13 +540,13 @@ if (count($seqs) > 0) {
         $q = "
             SELECT
                 seq_carregamento,
-                UPPER(COALESCE(NULLIF(destino_cte, ''), NULLIF(destino, ''))) AS dest
+                UPPER(COALESCE(NULLIF(setor_cte, ''), NULLIF(destino_cte, ''), NULLIF(destino, ''))) AS dest
             FROM {$tabelaCarregamento}
             WHERE unidade = \$1
               AND seq_carregamento IN (" . implode(',', $ph) . ")
               AND COALESCE(nro_cte, 0) > 0
-              AND COALESCE(NULLIF(destino_cte, ''), NULLIF(destino, '')) IS NOT NULL
-            GROUP BY seq_carregamento, UPPER(COALESCE(NULLIF(destino_cte, ''), NULLIF(destino, '')))
+              AND COALESCE(NULLIF(setor_cte, ''), NULLIF(destino_cte, ''), NULLIF(destino, '')) IS NOT NULL
+            GROUP BY seq_carregamento, UPPER(COALESCE(NULLIF(setor_cte, ''), NULLIF(destino_cte, ''), NULLIF(destino, '')))
         ";
         $res = sql($q, $params, $conn);
         if ($res) {
@@ -480,6 +565,8 @@ foreach ($carregamentos as &$c) {
     $seq = (int)($c['seq_carregamento'] ?? 0);
     $destFinal = strtoupper(trim((string)($c['destino'] ?? '')));
     $destinos = $seq > 0 && isset($destinosPorSeq[$seq]) ? $destinosPorSeq[$seq] : [];
+    $tpCarreg = strtoupper(trim((string)($c['tp_carregamento'] ?? '')));
+    $setoresEntrega = strtoupper(trim((string)($c['setores_entrega'] ?? '')));
 
     $isCentralizadora = ($destFinal !== '' && isset($hubsSet[$destFinal]));
     $c['destino_centralizadora'] = $isCentralizadora;
@@ -490,6 +577,19 @@ foreach ($carregamentos as &$c) {
 
     $out = [];
     $seen = [];
+
+    if ($tpCarreg === 'E' && $setoresEntrega !== '') {
+        $parts = preg_split('/[,\s;]+/', $setoresEntrega);
+        if (is_array($parts)) {
+            foreach ($parts as $p) {
+                $s = strtoupper(trim((string)$p));
+                if ($s === '') continue;
+                if (isset($seen[$s])) continue;
+                $seen[$s] = true;
+                $out[] = $s;
+            }
+        }
+    }
 
     if (!$forcarManual) {
         foreach ($destinos as $d) {
@@ -550,7 +650,7 @@ if ($modo === 'calendario') {
         if (($out['success'] ?? false) && $added > 0) {
             $did += 1;
             try {
-                $filtroSerieRveAgg = (strtoupper($domain) === 'RVE') ? " AND UPPER(COALESCE(c.ser_cte, '')) <> 'SAS'" : "";
+                $filtroSerieRveAgg = (in_array(strtoupper($domain), ['RVE', 'BNR'], true)) ? " AND UPPER(COALESCE(c.ser_cte, '')) <> 'SAS'" : "";
                 $resAgg = sql(
                     "SELECT
                         COUNT(*) FILTER (WHERE c.nro_cte > 0) AS total_ctes,
@@ -681,7 +781,7 @@ $selCustoVendedor = $cteCol('custo_vendedor') ? "COALESCE(cte.custo_vendedor::te
 $selCustoRecepcao = $cteCol('custo_recepcao') ? "COALESCE(cte.custo_recepcao::text, '')" : "''";
 $selCustoDespDiv = $cteCol('custo_desp_div') ? "COALESCE(cte.custo_desp_div::text, '')" : "''";
 $selCustoTransfReal = $cteCol('custo_transferencia_real') ? "COALESCE(cte.custo_transferencia_real::text, '')" : "''";
-if (strtoupper($domain) === 'RVE') {
+if (in_array(strtoupper($domain), ['RVE', 'BNR'], true)) {
     $tblCidParam = "{$domain}_cid_param";
     $joinCteDest = "
         {$joinCteMatch}

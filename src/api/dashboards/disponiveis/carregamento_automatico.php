@@ -482,7 +482,7 @@ function calcularTotaisPorDestino($ctesDisponiveis, $unidadeOrigem) {
 
         $domainUpper = '';
         if (isset($GLOBALS['domain'])) $domainUpper = strtoupper(trim((string)$GLOBALS['domain']));
-        if ($domainUpper === 'RVE') {
+        if ($domainUpper === 'RVE' || $domainUpper === 'BNR') {
             if (in_array($unidDest, ['SAL', 'DK4', 'TNE', 'DEV'], true)) continue;
             if ($unidadeOrigem === 'SAO' && $unidDest === 'CAM') continue;
             if ($unidadeOrigem === 'CAM' && $unidDest === 'SAO') continue;
@@ -794,7 +794,7 @@ function filtrarCtesPorCapacidade($ctesDisponiveis, $unidadeOrigem, $destinoFina
 
         $domainUpper = '';
         if (isset($GLOBALS['domain'])) $domainUpper = strtoupper(trim((string)$GLOBALS['domain']));
-        if ($domainUpper === 'RVE') {
+        if ($domainUpper === 'RVE' || $domainUpper === 'BNR') {
             if (in_array($unidDest, ['SAL', 'DK4', 'TNE', 'DEV'], true)) continue;
             if ($unidadeOrigem === 'SAO' && $unidDest === 'CAM') continue;
             if ($unidadeOrigem === 'CAM' && $unidDest === 'SAO') continue;
@@ -1172,7 +1172,7 @@ if ($modoAutomatico) {
 
                 $domainUpper = '';
                 if (isset($GLOBALS['domain'])) $domainUpper = strtoupper(trim((string)$GLOBALS['domain']));
-                if ($domainUpper === 'RVE') {
+                if ($domainUpper === 'RVE' || $domainUpper === 'BNR') {
                     if (in_array($unidDest, ['SAL', 'DK4', 'TNE', 'DEV'], true)) continue;
                     if ($unidade === 'SAO' && $unidDest === 'CAM') continue;
                     if ($unidade === 'CAM' && $unidDest === 'SAO') continue;
@@ -1204,7 +1204,7 @@ if ($modoAutomatico) {
 
             $domainUpper = '';
             if (isset($GLOBALS['domain'])) $domainUpper = strtoupper(trim((string)$GLOBALS['domain']));
-            if ($domainUpper === 'RVE') {
+            if ($domainUpper === 'RVE' || $domainUpper === 'BNR') {
                 if (in_array($unidDest, ['SAL', 'DK4', 'TNE', 'DEV'], true)) continue;
                 if ($unidade === 'SAO' && $unidDest === 'CAM') continue;
                 if ($unidade === 'CAM' && $unidDest === 'SAO') continue;

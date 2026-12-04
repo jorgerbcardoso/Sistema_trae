@@ -72,7 +72,7 @@ function normalizar_placa_sync_carregamento(string $placa): string {
 function chave_match_sync_carregamento(string $placa, string $dominio): string {
     $limpa = normalizar_placa_sync_carregamento($placa);
     if ($limpa === '') return '';
-    if (strtoupper($dominio) === 'RVE' && preg_match('/^[A-Z0-9]{3}[A-Z0-9]{4}$/', $limpa)) {
+    if (in_array(strtoupper($dominio), ['RVE', 'BNR'], true) && preg_match('/^[A-Z0-9]{3}[A-Z0-9]{4}$/', $limpa)) {
         return substr($limpa, 3, 4);
     }
     return $limpa;
@@ -86,7 +86,7 @@ function chave_match_sync_carregamento(string $placa, string $dominio): string {
 function resolver_placa_para_chave($conn, string $domain, string $chave): string {
     $chave = strtoupper(trim((string)$chave));
     if ($chave === '') return '';
-    if (strtoupper($domain) !== 'RVE') return $chave;
+    if (!in_array(strtoupper($domain), ['RVE', 'BNR'], true)) return $chave;
 
     $tblVeic = strtolower($domain) . '_veiculo';
     if (!pg_table_exists($conn, $tblVeic)) return $chave;
@@ -473,7 +473,7 @@ function restore_zerado($conn, string $domain, string $unidade, string $login, a
     $placa = strtoupper(trim((string)($car['placa'] ?? $car['placa_provisoria'] ?? '')));
     if ($seqCarreg <= 0 || $placa === '') return ['success' => false, 'added' => 0, 'message' => 'Carregamento inválido.'];
 
-    $isRve = strtoupper($domain) === 'RVE';
+    $isRve = in_array(strtoupper($domain), ['RVE', 'BNR'], true);
     $pairs = [];
     $cteXml = [];
     $manifestosOk = 0;
@@ -1040,7 +1040,7 @@ while ($rowD = pg_fetch_array($resDomains)) {
         }
         echo "   - Placas no PER: " . count($placaParaInfo) . "\n";
 
-        $isRve = strtoupper($domain) === 'RVE';
+        $isRve = in_array(strtoupper($domain), ['RVE', 'BNR'], true);
         $viagensUtilizadasPorChave = [];
         $finalizacoesAtualizadas = 0;
         $restoredTotal = 0;
@@ -1182,7 +1182,7 @@ while ($rowD = pg_fetch_array($resDomains)) {
 
                 // Existente tem prioridade: se já há carregamento no Presto para
                 // a mesma placa (ou sufixo, no RVE) e a mesma data, não cria.
-                $isRveUnidade = (strtoupper($domain) === 'RVE');
+                $isRveUnidade = in_array(strtoupper($domain), ['RVE', 'BNR'], true);
                 if (carregamento_existente_na_data($g_sql, $domain, $unidade, $placaUsar, $dtSaida, $isRveUnidade)) {
                     echo "   ℹ️  {$placaUsar}: já existe carregamento nesta data (" . $dtSaida->format('d/m/Y') . "); manifesto não gera novo carregamento.\n";
                     continue;
@@ -1221,4 +1221,3 @@ while ($rowD = pg_fetch_array($resDomains)) {
 echo_hr();
 echo "FIM\n";
 echo_hr();
-

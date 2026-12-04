@@ -20,7 +20,7 @@ if (!preg_match('/^[a-zA-Z0-9_]+$/', $domain)) {
     respondJson(['success' => false, 'message' => 'Domínio inválido.']);
 }
 
-if (strtoupper(trim($domain)) === 'RVE') {
+if (in_array(strtoupper(trim($domain)), ['RVE', 'BNR'], true)) {
     if (in_array($sigla, ['SAL', 'DK4', 'TNE', 'DEV'], true)) {
         respondJson([
             'success' => true,

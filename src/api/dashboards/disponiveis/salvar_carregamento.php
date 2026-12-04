@@ -60,6 +60,9 @@ $conn = connect();
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS ajudantes VARCHAR(120)");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS doca VARCHAR(20)");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS data_impressao DATE");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS hora_impressa TIME");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS login_impressao VARCHAR(60)");
 
 $seqName = "{$domain}_seq_carregamento_seq";
 @pg_query($conn, "CREATE SEQUENCE IF NOT EXISTS {$seqName}");
@@ -112,9 +115,7 @@ function resolverTpCarregamento($conn, $tabela, $tabelaCap, $unidade, $seqCarreg
         $dest = strtoupper(trim((string)$destinoFallback));
         $tp = ($dest === '' || ($unidade !== '' && $dest === $unidade)) ? 'E' : 'T';
     }
-    $dest = strtoupper(trim((string)$destinoFallback));
-    if ($dest === '' || ($unidade !== '' && $dest === $unidade)) return 'E';
-    return 'T';
+    return $tp;
 }
 
 function parseCsvSiglas($csv) {
@@ -283,7 +284,7 @@ function _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqN
         if ($rows && count($rows) > 0) {
             $domainUpper = strtoupper((string)$domain);
             $cleanPlacaReq = preg_replace('/[^A-Z0-9]/', '', strtoupper(trim((string)$placa)));
-            $keyReq = ($domainUpper === 'RVE') ? substr($cleanPlacaReq, -4) : $cleanPlacaReq;
+            $keyReq = (($domainUpper === 'RVE') || ($domainUpper === 'BNR')) ? substr($cleanPlacaReq, -4) : $cleanPlacaReq;
 
             $regF3 = [];
             $regF2 = [];
@@ -310,12 +311,12 @@ function _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqN
 
                 if ($f3 !== '') {
                     $cleanF3 = preg_replace('/[^A-Z0-9]/', '', $f3);
-                    $keyF3 = ($domainUpper === 'RVE') ? substr($cleanF3, -4) : $cleanF3;
+                    $keyF3 = (($domainUpper === 'RVE') || ($domainUpper === 'BNR')) ? substr($cleanF3, -4) : $cleanF3;
                     if ($keyF3 !== '' && $keyF3 === $keyReq) $regF3[] = $reg;
                 }
                 if ($f2 !== '') {
                     $cleanF2 = preg_replace('/[^A-Z0-9]/', '', $f2);
-                    $keyF2 = ($domainUpper === 'RVE') ? substr($cleanF2, -4) : $cleanF2;
+                    $keyF2 = (($domainUpper === 'RVE') || ($domainUpper === 'BNR')) ? substr($cleanF2, -4) : $cleanF2;
                     if ($keyF2 !== '' && $keyF2 === $keyReq) $regF2[] = $reg;
                 }
             }
@@ -911,7 +912,7 @@ if ($acao === 'iniciar_simulacao') {
             $conn
         );
 
-        if (strtoupper(trim((string)$domain)) === 'RVE') {
+        if (in_array(strtoupper(trim((string)$domain)), ['RVE', 'BNR'], true)) {
             sql(
                 "DELETE FROM {$tabela}
                  WHERE unidade = \$1
@@ -2101,7 +2102,7 @@ if ($acao === 'verificar_saidas_ssw') {
 
         $qtdPresto = 0;
         try {
-            $filtroSerieRve = (strtoupper($domain) === 'RVE') ? " AND UPPER(COALESCE(ser_cte, '')) <> 'SAS'" : "";
+            $filtroSerieRve = (in_array(strtoupper($domain), ['RVE', 'BNR'], true)) ? " AND UPPER(COALESCE(ser_cte, '')) <> 'SAS'" : "";
             $resQtd = sql(
                 "SELECT COUNT(*) AS qtd
                  FROM {$tabela}
@@ -2609,7 +2610,7 @@ if ($acao === 'atualizar_ctes_ssw') {
     if ($rows && count($rows) > 0) {
         $domainUpper = strtoupper((string)$domain);
         $cleanPlacaReq = preg_replace('/[^A-Z0-9]/', '', $placaReq);
-        $keyReq = ($domainUpper === 'RVE') ? substr($cleanPlacaReq, -4) : $cleanPlacaReq;
+        $keyReq = (($domainUpper === 'RVE') || ($domainUpper === 'BNR')) ? substr($cleanPlacaReq, -4) : $cleanPlacaReq;
 
         $regF3 = [];
         $regF2 = [];
@@ -2636,12 +2637,12 @@ if ($acao === 'atualizar_ctes_ssw') {
 
             if ($f3 !== '') {
                 $cleanF3 = preg_replace('/[^A-Z0-9]/', '', $f3);
-                $keyF3 = ($domainUpper === 'RVE') ? substr($cleanF3, -4) : $cleanF3;
+                $keyF3 = (($domainUpper === 'RVE') || ($domainUpper === 'BNR')) ? substr($cleanF3, -4) : $cleanF3;
                 if ($keyF3 !== '' && $keyF3 === $keyReq) $regF3[] = $reg;
             }
             if ($f2 !== '') {
                 $cleanF2 = preg_replace('/[^A-Z0-9]/', '', $f2);
-                $keyF2 = ($domainUpper === 'RVE') ? substr($cleanF2, -4) : $cleanF2;
+                $keyF2 = (($domainUpper === 'RVE') || ($domainUpper === 'BNR')) ? substr($cleanF2, -4) : $cleanF2;
                 if ($keyF2 !== '' && $keyF2 === $keyReq) $regF2[] = $reg;
             }
         }
@@ -2698,7 +2699,7 @@ if ($acao === 'atualizar_ctes_ssw') {
 
     $qtdPresto = 0;
     try {
-        $filtroSerieRve = (strtoupper($domain) === 'RVE') ? " AND UPPER(COALESCE(ser_cte, '')) <> 'SAS'" : "";
+        $filtroSerieRve = (in_array(strtoupper($domain), ['RVE', 'BNR'], true)) ? " AND UPPER(COALESCE(ser_cte, '')) <> 'SAS'" : "";
         $resQtd = sql(
             "SELECT COUNT(*) AS qtd
              FROM {$tabela}
@@ -3195,7 +3196,7 @@ if ($acao === 'atualizar_bipagens_entrega') {
         if ($pRel === '') continue;
         $placaDb = $pRel;
 
-        if ($domainUpper === 'RVE' && preg_match('/^[A-Z0-9]{3}[A-Z0-9]{4}$/', $pRel)) {
+        if (($domainUpper === 'RVE' || $domainUpper === 'BNR') && preg_match('/^[A-Z0-9]{3}[A-Z0-9]{4}$/', $pRel)) {
             $suf = substr($pRel, 3, 4);
             if ($suf !== '') {
                 $candCap = '';

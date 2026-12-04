@@ -73,7 +73,7 @@ function normalizar_placa_imp(string $placa): string {
 function chave_match_imp(string $placa, string $dominio): string {
     $limpa = normalizar_placa_imp($placa);
     if ($limpa === '') return '';
-    if (strtoupper($dominio) === 'RVE' && preg_match('/^[A-Z0-9]{3}[A-Z0-9]{4}$/', $limpa)) {
+    if (in_array(strtoupper($dominio), ['RVE', 'BNR'], true) && preg_match('/^[A-Z0-9]{3}[A-Z0-9]{4}$/', $limpa)) {
         return substr($limpa, 3, 4);
     }
     return $limpa;
@@ -624,7 +624,7 @@ while ($rowD = pg_fetch_assoc($resDomains)) {
             $criadosUnidade = 0;
             $atualizadosUnidade = 0;
             $ctesUnidade = 0;
-            $isRve = (strtoupper($domain) === 'RVE');
+            $isRve = in_array(strtoupper($domain), ['RVE', 'BNR'], true);
 
             foreach ($placasProcessadas as $placa) {
                 $placa = normalizar_placa_imp($placa);

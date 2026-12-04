@@ -100,6 +100,7 @@ $tblCte = "{$domain}_cte";
 $cteTableOk = tabelaExisteCtesCarreg($conn, $tblCte);
 $hasSeqCte = false;
 $hasTpFrete = false;
+$hasCnpjEmit = false;
 if ($cteTableOk) {
     try {
         $resCols = sql(
@@ -114,19 +115,21 @@ if ($cteTableOk) {
             $name = strtolower(trim((string)($r['column_name'] ?? '')));
             if ($name === 'seq_cte') $hasSeqCte = true;
             if ($name === 'tp_frete') $hasTpFrete = true;
+            if ($name === 'cnpj_emit') $hasCnpjEmit = true;
         }
     } catch (Exception $e) {
         $hasSeqCte = false;
         $hasTpFrete = false;
+        $hasCnpjEmit = false;
     }
 }
 $domainUpper = strtoupper($domain);
 $tblCidParam = "{$domain}_cid_param";
-$cidParamOk = ($domainUpper === 'RVE') && $cteTableOk && tabelaExisteCtesCarreg($conn, $tblCidParam);
+$cidParamOk = (($domainUpper === 'RVE') || ($domainUpper === 'BNR')) && $cteTableOk && tabelaExisteCtesCarreg($conn, $tblCidParam);
 $tblUnidade = getTabelaUnidadesDominioCtesCarreg($conn, $domain);
 $mapDestinoCompart = buildMapaDestinoCompartilhadoCtesCarreg($conn, $tblUnidade);
 
-$filtroSerieRve = (strtoupper($domain) === 'RVE') ? " AND UPPER(COALESCE(car.ser_cte, '')) <> 'SAS'" : "";
+$filtroSerieRve = (in_array(strtoupper($domain), ['RVE', 'BNR'], true)) ? " AND UPPER(COALESCE(car.ser_cte, '')) <> 'SAS'" : "";
 
 $whereSql = $seqCarreg > 0
     ? "car.unidade = \$1 AND car.seq_carregamento = \$2"
@@ -159,6 +162,7 @@ $joinCidParam = $cidParamOk ? "LEFT JOIN {$tblCidParam} cidp ON cidp.seq_cidade 
 $selNfs = $cteTableOk ? "COALESCE(cte.nfs, '') AS nfs," : "'' AS nfs,";
 $selUnidFec = $cidParamOk ? "COALESCE(cidp.unidade, '') AS unidade_fec," : "'' AS unidade_fec,";
 $selTpFrete = ($cteTableOk && $hasTpFrete) ? "COALESCE(cte.tp_frete::text, '') AS tp_frete," : "'' AS tp_frete,";
+$selCnpjEmit = ($cteTableOk && $hasCnpjEmit) ? "COALESCE(cte.cnpj_emit::text, '') AS cnpj_emit," : "'' AS cnpj_emit,";
 $joinCap = "LEFT JOIN {$tabelaCap} cap ON cap.unidade = car.unidade AND cap.seq_carregamento = car.seq_carregamento";
 
 $sql = "
@@ -171,6 +175,7 @@ $sql = "
         {$selNfs}
         {$selUnidFec}
         {$selTpFrete}
+        {$selCnpjEmit}
         TO_CHAR(
             CASE
                 WHEN car.data_emissao_cte IS NULL THEN NULL
@@ -237,6 +242,7 @@ $res = sql($sql, $params, $conn);
 
 $ctes     = [];
 $totFrete = 0.0;
+$totMerc  = 0.0;
 $totPeso  = 0.0;
 $totCub   = 0.0;
 $totVol   = 0;
@@ -247,18 +253,20 @@ while ($res && ($row = pg_fetch_assoc($res))) {
     $ctrc   = ($nroCte > 0 && $serCte !== '') ? ($serCte . str_pad($nroCte, 6, '0', STR_PAD_LEFT)) : ('#' . $nroCte);
 
     $vlrFrete = (float)($row['vlr_frete'] ?? 0);
+    $vlrMerc = (float)($row['vlr_merc'] ?? 0);
     $pesoNum  = (float)($row['peso'] ?? 0);
     $cubNum   = (float)($row['cubagem'] ?? 0);
     $qtdeVol  = (int)($row['qtde_vol'] ?? 0);
 
     $destOrig = cleanSiglaCtesCarreg($row['destino_cte'] ?? '');
     $unidFec = strtoupper(trim((string)($row['unidade_fec'] ?? '')));
-    $destPainel = ($domainUpper === 'RVE' && $destOrig === 'FEC' && $unidFec !== '') ? $unidFec : $destOrig;
+    $destPainel = ((($domainUpper === 'RVE') || ($domainUpper === 'BNR')) && $destOrig === 'FEC' && $unidFec !== '') ? $unidFec : $destOrig;
     $destMain = $destPainel !== '' ? (string)($mapDestinoCompart[$destPainel] ?? $destPainel) : '';
     $destMain = strtoupper(trim((string)$destMain));
     $destDisplay = ($destMain !== '' && $destPainel !== '' && $destMain !== $destPainel) ? ($destMain . ' (' . $destPainel . ')') : $destPainel;
 
     $totFrete += $vlrFrete;
+    $totMerc  += $vlrMerc;
     $totPeso  += $pesoNum;
     $totCub   += $cubNum;
     $totVol   += $qtdeVol;
@@ -270,6 +278,7 @@ while ($res && ($row = pg_fetch_assoc($res))) {
         'seq_cte'       => $nroCte,   // compatibilidade com frontend
         'ctrc'          => $ctrc,
         'nfs'           => $row['nfs'] ?? '',
+        'cnpj_emit'     => $row['cnpj_emit'] ?? '',
         'unidade_carregamento' => strtoupper(trim($row['unidade_carregamento'] ?? '')),
         'data_emissao'  => $row['data_emissao'] ?? '',
         'data_prev_ent' => $row['data_prev_ent'] ?? '',
@@ -347,7 +356,7 @@ if (count($ctes) === 0 && $seqCarreg > 0) {
 
                 $destOrig = cleanSiglaCtesCarreg($row['destino_cte'] ?? '');
                 $unidFec = strtoupper(trim((string)($row['unidade_fec'] ?? '')));
-                $destPainel = ($domainUpper === 'RVE' && $destOrig === 'FEC' && $unidFec !== '') ? $unidFec : $destOrig;
+                $destPainel = ((($domainUpper === 'RVE') || ($domainUpper === 'BNR')) && $destOrig === 'FEC' && $unidFec !== '') ? $unidFec : $destOrig;
                 $destMain = $destPainel !== '' ? (string)($mapDestinoCompart[$destPainel] ?? $destPainel) : '';
                 $destMain = strtoupper(trim((string)$destMain));
                 $destDisplay = ($destMain !== '' && $destPainel !== '' && $destMain !== $destPainel) ? ($destMain . ' (' . $destPainel . ')') : $destPainel;
@@ -364,6 +373,7 @@ if (count($ctes) === 0 && $seqCarreg > 0) {
                     'seq_cte'       => $nroCte,
                     'ctrc'          => $ctrc,
                     'nfs'           => $row['nfs'] ?? '',
+                    'cnpj_emit'     => $row['cnpj_emit'] ?? '',
                     'unidade_carregamento' => strtoupper(trim($row['unidade_carregamento'] ?? '')),
                     'data_emissao'  => $row['data_emissao'] ?? '',
                     'data_prev_ent' => $row['data_prev_ent'] ?? '',
@@ -394,6 +404,7 @@ respondJson([
     'ctes'    => $ctes,
     'totais'  => [
         'vlr_frete' => round($totFrete, 2),
+        'vlr_merc'  => round($totMerc, 2),
         'peso'      => round($totPeso, 2),
         'cubagem'   => round($totCub, 3),
         'qtde_vol'  => $totVol,

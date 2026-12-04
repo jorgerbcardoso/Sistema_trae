@@ -393,7 +393,7 @@ $placaPorSeq = [];
 $__dbg('A', 'placas/seqs final', ['placas' => count($placas_ssw), 'seqs' => count($seqs_ssw)]);
 
 $veiculosFaltantes = [];
-if ($domainUpper === 'RVE') {
+if ($domainUpper === 'RVE' || $domainUpper === 'BNR') {
     $sufixos = [];
     foreach ($placas_ssw as $p) {
         $p = strtoupper(trim((string)$p));
@@ -956,7 +956,7 @@ if ($obrigarPlacasReais) {
         return $s !== '' ? $s : null;
     }, $placas_ssw))));
 
-    if ($domainUpper === 'RVE') {
+    if ($domainUpper === 'RVE' || $domainUpper === 'BNR') {
         $placasSuf = [];
         $suffixes = [];
         foreach ($placasCheck as $p) {
@@ -1051,7 +1051,7 @@ foreach ($placas_ssw as $placa) {
     $sufixoRve = null;
     $seqCarregRveAgrupado = 0;
 
-    if ($domainUpper === 'RVE' && preg_match('/^[A-Z0-9]{3}[A-Z0-9]{4}$/', $placa)) {
+    if (($domainUpper === 'RVE' || $domainUpper === 'BNR') && preg_match('/^[A-Z0-9]{3}[A-Z0-9]{4}$/', $placa)) {
         $destinoFromPlaca = substr($placa, 0, 3);
         $sufixoRve = substr($placa, 3, 4);
         if ($sufixoRve !== '') {
@@ -1164,7 +1164,7 @@ foreach ($placas_ssw as $placa) {
             if ($tmp !== '') $origemCriacaoSalvar = $tmp;
         }
     }
-    if ($domainUpper === 'RVE' && $origemCriacaoSalvar === 'MANUAL') {
+    if (($domainUpper === 'RVE' || $domainUpper === 'BNR') && $origemCriacaoSalvar === 'MANUAL') {
         $preservarCabecalhoRve = true;
     }
 
@@ -1272,7 +1272,7 @@ foreach ($placas_ssw as $placa) {
     }
 
     $info = $carregamentos[$placa] ?? null;
-    if (($info === null || empty($info['ctes'])) && $domainUpper === 'RVE' && ($sufixoRve ?? '') !== '') {
+    if (($info === null || empty($info['ctes'])) && ($domainUpper === 'RVE' || $domainUpper === 'BNR') && ($sufixoRve ?? '') !== '') {
         foreach ($carregamentos as $kChave => $vChave) {
             $kUp = strtoupper(trim((string)$kChave));
             if ($kUp === '') continue;
@@ -1287,7 +1287,7 @@ foreach ($placas_ssw as $placa) {
         }
     }
     $ctes = $info['ctes'] ?? [];
-    $__dbg('C', 'ctes por placa', ['placa' => $placa, 'ctes' => is_array($ctes) ? count($ctes) : null, 'fallback_sufixo' => ($domainUpper === 'RVE' && ($sufixoRve ?? '') !== '' && !isset($carregamentos[$placa])) ? true : false]);
+    $__dbg('C', 'ctes por placa', ['placa' => $placa, 'ctes' => is_array($ctes) ? count($ctes) : null, 'fallback_sufixo' => (($domainUpper === 'RVE' || $domainUpper === 'BNR') && ($sufixoRve ?? '') !== '' && !isset($carregamentos[$placa])) ? true : false]);
 
     $destinosRaw = array_filter(array_map('strtoupper', array_map('trim', $info['destinos'] ?? [])));
     $destinos = [];
@@ -1824,7 +1824,7 @@ if (count($placasUp) > 0) {
             $affected = 0;
         }
 
-        if ($affected <= 0 && $domainUpper === 'RVE' && preg_match('/^[A-Z0-9]{4,10}$/', $p)) {
+        if ($affected <= 0 && ($domainUpper === 'RVE' || $domainUpper === 'BNR') && preg_match('/^[A-Z0-9]{4,10}$/', $p)) {
             $suf = substr($p, -4);
             if ($suf !== '') {
                 try {

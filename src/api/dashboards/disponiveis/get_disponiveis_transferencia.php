@@ -107,7 +107,8 @@ function destinoEfetivoEExibicao(string $destinoOriginal, array $map): array {
 }
 
 function destinoBloqueadoRve(string $domain, string $siglaAtual, string $destino): bool {
-    if (strtoupper(trim($domain)) !== 'RVE') return false;
+    $d = strtoupper(trim($domain));
+    if ($d !== 'RVE' && $d !== 'BNR') return false;
 
     $siglaAtual = strtoupper(trim($siglaAtual));
     $destino = strtoupper(trim($destino));
@@ -536,6 +537,7 @@ if ($headerLine !== null) {
 
 $tblCte = "{$domain}_cte";
 $tblOcor = "{$domain}_ocorrencia";
+$tblEmpParam = "{$domain}_emp_param";
 $infoPorCte = [];
 
 $cteCols = null;
@@ -560,6 +562,34 @@ $cteCol = static function(string $col) use ($g_sql, $tblCte, &$cteCols): bool {
 
 $selPesoCalc = $cteCol('peso_calc') ? "COALESCE(c.peso_calc::text, '')" : "''";
 $selPlacaColeta = $cteCol('placa_coleta') ? "COALESCE(c.placa_coleta, '')" : "''";
+$hasUltOcorAgend = $cteCol('ult_ocor_agend');
+$hasEmpParam = tabelaExiste($g_sql, $tblEmpParam);
+$empCols = null;
+$empCol = static function(string $col) use ($g_sql, $tblEmpParam, &$empCols): bool {
+    if ($empCols === null) {
+        $empCols = [];
+        try {
+            $resCols = @pg_query_params($g_sql,
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND lower(table_name) = lower($1)",
+                [$tblEmpParam]
+            );
+            while ($resCols && ($r = pg_fetch_assoc($resCols))) {
+                $name = strtolower(trim((string)($r['column_name'] ?? '')));
+                if ($name !== '') $empCols[$name] = true;
+            }
+        } catch (Exception $e) {
+            $empCols = [];
+        }
+    }
+    return isset($empCols[strtolower($col)]);
+};
+$hasOcorAgendamento = $hasEmpParam && $empCol('ocor_agendamento');
+$joinEmpParam = ($hasUltOcorAgend && $hasOcorAgendamento)
+    ? "LEFT JOIN (SELECT ocor_agendamento FROM {$tblEmpParam} WHERE ocor_agendamento IS NOT NULL LIMIT 1) ep ON TRUE"
+    : "";
+$selAgendado = ($hasUltOcorAgend && $hasOcorAgendamento)
+    ? "CASE WHEN c.ult_ocor_agend IS NOT NULL AND ep.ocor_agendamento IS NOT NULL AND c.ult_ocor_agend = ep.ocor_agendamento THEN 1 ELSE 0 END"
+    : "0";
 $hasSeqCidadeEntr = $cteCol('seq_cidade_entr');
 $hasSeqCidade = $cteCol('seq_cidade');
 $hasSiglaDest = $cteCol('sigla_dest');
@@ -614,8 +644,10 @@ if (!empty($ctes)) {
                 COALESCE(c.unid_atual, '') AS unid_atual,
                 COALESCE(c.ult_ocor::text, '') AS cod_ult_ocor,
                 COALESCE(o.descricao, '') AS desc_ult_ocor,
+                COALESCE(o.tipo, '') AS tipo_ult_ocor,
                 COALESCE(TO_CHAR(c.data_ult_ocor::date, 'DD/MM/YYYY'), '') AS data_ult_ocor,
                 COALESCE(TO_CHAR(NULLIF(c.hora_ult_ocor::text, '')::time, 'HH24:MI'), '') AS hora_ult_ocor,
+                {$selAgendado} AS agendado,
                 {$selPesoCalc} AS peso_calc,
                 {$selPlacaColeta} AS placa_coleta,
                 {$selCidadeEntrega} AS cidade_entrega,
@@ -637,6 +669,7 @@ if (!empty($ctes)) {
             FROM {$tblCte} c
             LEFT JOIN {$tblOcor} o
               ON o.codigo = c.ult_ocor
+            {$joinEmpParam}
             {$joinCidade}
             JOIN req r
               ON r.ctrc ~ '^[A-Za-z0-9]{3}[0-9]{6}'
@@ -657,6 +690,7 @@ if (!empty($ctes)) {
                     c.nro_cte,
                     TO_CHAR(c.data_chegada_unid::date, 'DD/MM/YYYY') AS chegada_unid,
                     COALESCE(c.unid_atual, '') AS unid_atual,
+                    {$selAgendado} AS agendado,
                     {$selPesoCalc} AS peso_calc,
                     {$selPlacaColeta} AS placa_coleta,
                     {$selCidadeEntrega} AS cidade_entrega,
@@ -676,6 +710,7 @@ if (!empty($ctes)) {
                     {$selCustoDespDiv} AS custo_desp_div,
                     {$selCustoTransfReal} AS custo_transferencia_real
                 FROM {$tblCte} c
+                {$joinEmpParam}
                 {$joinCidade}
                 JOIN req r
                   ON r.ctrc ~ '^[A-Za-z0-9]{3}[0-9]{6}'
@@ -697,10 +732,12 @@ if (!empty($ctes)) {
                     'unidAtual' => (string)($row['unid_atual'] ?? ''),
                     'codUltOcor' => (string)($row['cod_ult_ocor'] ?? ''),
                     'descUltOcor' => (string)($row['desc_ult_ocor'] ?? ''),
+                    'tipoUltOcor' => (string)($row['tipo_ult_ocor'] ?? ''),
                     'dataUltOcor' => trim(
                         (string)($row['data_ult_ocor'] ?? '')
                         . ((string)($row['hora_ult_ocor'] ?? '') !== '' ? (' ' . (string)($row['hora_ult_ocor'] ?? '')) : '')
                     ),
+                    'agendado' => ((string)($row['agendado'] ?? '') === '1' || (string)($row['agendado'] ?? '') === 't' || (string)($row['agendado'] ?? '') === 'true'),
                     'pesoCalc' => (string)($row['peso_calc'] ?? ''),
                     'placaColeta' => (string)($row['placa_coleta'] ?? ''),
                     'cidadeEntrega' => (string)($row['cidade_entrega'] ?? ''),
@@ -761,6 +798,8 @@ if (!empty($ctes)) {
             $c['codUltOcor'] = $infoPorCte[$k]['codUltOcor'] ?? '';
             $c['descUltOcor'] = $infoPorCte[$k]['descUltOcor'] ?? '';
             $c['dataUltOcor'] = $infoPorCte[$k]['dataUltOcor'] ?? '';
+            if (($infoPorCte[$k]['tipoUltOcor'] ?? '') !== '') $c['tipoUltOcor'] = $infoPorCte[$k]['tipoUltOcor'];
+            if (($infoPorCte[$k]['agendado'] ?? false) === true) $c['agendado'] = true;
             if (($infoPorCte[$k]['pesoCalc'] ?? '') !== '') $c['pesoCalc'] = $infoPorCte[$k]['pesoCalc'];
             if (($infoPorCte[$k]['placaColeta'] ?? '') !== '') $c['placaColeta'] = $infoPorCte[$k]['placaColeta'];
             if (($infoPorCte[$k]['cidadeEntrega'] ?? '') !== '') $c['cidadeEntrega'] = $infoPorCte[$k]['cidadeEntrega'];

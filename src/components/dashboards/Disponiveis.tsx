@@ -128,6 +128,8 @@ interface Cte {
   codUltOcor?: string;
   descUltOcor?: string;
   dataUltOcor?: string;
+  tipoUltOcor?: string;
+  agendado?: boolean;
   custoSeguro?: string;
   custoIcms?: string;
   custoPisCofins?: string;
@@ -271,6 +273,7 @@ interface CteCarregamento {
   remetente?: string;
   pagador?: string;
   cidade?: string;
+  cnpj_emit?: string;
   vlr_merc?: string;
   vlr_frete?: string;
   frete?: string;
@@ -289,6 +292,7 @@ interface Carregamento {
   total_ctes: number;
   total_frete?: number;
   total_mercadoria?: number;
+  bnr_merc_critico?: boolean;
   total_peso?: number;
   total_cubagem?: number;
   data_criacao: string;
@@ -297,6 +301,9 @@ interface Carregamento {
   data_finalizacao?: string | null;
   hora_finalizacao?: string | null;
   login_finalizacao?: string | null;
+  data_impressao?: string | null;
+  hora_impressa?: string | null;
+  login_impressao?: string | null;
   nro_linha?: number | null;
   linha_nome?: string | null;
   linha_dest?: string | null;
@@ -574,6 +581,19 @@ function TabelaCtes({
   const unidadeLogada = (user?.unidade_atual || user?.unidade || '').trim().toUpperCase();
   const siglaUsuario3 = (unidadeLogada || '').slice(0, 3);
   const [coletaFiltro, setColetaFiltro] = useState<'todos' | 'minha' | 'outra' | 'sem'>('todos');
+  const [ocorDialogOpen, setOcorDialogOpen] = useState(false);
+  const [ocorDialogCte, setOcorDialogCte] = useState<Cte | null>(null);
+
+  const ocorToneClass = (tipoUltOcor: string, temCodigo: boolean): string => {
+    const t = String(tipoUltOcor ?? '').trim().toUpperCase();
+    if (!temCodigo) return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200';
+    if (t === 'P') return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
+    if (t === 'C') return 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200';
+    if (t === 'S') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200';
+    if (t === 'R') return 'bg-violet-100 text-violet-800 dark:bg-violet-900 dark:text-violet-200';
+    if (t === 'I') return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200';
+    return 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200';
+  };
 
   const getGrupoColeta = (cte: Cte): { tipo: 'minha' | 'outra' | 'sem'; title: string } => {
     const placaColeta = String(cte.placaColeta ?? '').trim().toUpperCase();
@@ -612,6 +632,7 @@ function TabelaCtes({
     | 'vlrNf'
     | 'frete'
     | 'peso'
+    | 'pesoCalc'
     | 'cubagem'
     | 'qtdeVol'
     | 'manifesto'
@@ -646,6 +667,7 @@ function TabelaCtes({
         case 'vlrNf': return parseMoeda(cte.vlrNf);
         case 'frete': return parseMoeda(cte.frete);
         case 'peso': return parsePeso(cte.peso);
+        case 'pesoCalc': return parsePeso(cte.pesoCalc ?? '0');
         case 'cubagem': return parseCubagem(cte.cubagem);
         case 'qtdeVol': return parseInt(String(cte.qtdeVol ?? '').replace(/\D/g, ''), 10) || 0;
         case 'emissao': return toDateVal(cte.emissao);
@@ -672,6 +694,7 @@ function TabelaCtes({
         case 'vlrNf':
         case 'frete':
         case 'peso':
+        case 'pesoCalc':
         case 'cubagem':
         case 'qtdeVol':
         case 'indicadorSaida':
@@ -796,12 +819,13 @@ function TabelaCtes({
             <th className="px-2 py-2 text-left"><ThBtn col="prevEnt">Prev. Ent.</ThBtn></th>
             <th className="px-2 py-2 text-left"><ThBtn col="remetente">Remet.</ThBtn></th>
             <th className="px-2 py-2 text-left"><ThBtn col="destinatario">Dest.</ThBtn></th>
-            <th className="px-2 py-2 text-left"><ThBtn col="ultOcor">Últ. Ocor.</ThBtn></th>
+            <th className="px-2 py-2 text-left w-[72px]"><ThBtn col="ultOcor">Ocor.</ThBtn></th>
             <th className="px-2 py-2 text-left"><ThBtn col="cidadeUf">Cidade/UF</ThBtn></th>
             <th className="px-2 py-2 text-right"><ThBtn col="vlrNf" align="right">Vlr. NF</ThBtn></th>
             <th className="px-2 py-2 text-right"><ThBtn col="frete" align="right">Frete</ThBtn></th>
             <th className="px-2 py-2 text-right font-semibold text-slate-600 dark:text-slate-400">Disp.</th>
             <th className="px-2 py-2 text-right"><ThBtn col="peso" align="right">Peso</ThBtn></th>
+            <th className="px-2 py-2 text-right"><ThBtn col="pesoCalc" align="right">Calc</ThBtn></th>
             <th className="px-2 py-2 text-right"><ThBtn col="cubagem" align="right">M³</ThBtn></th>
             <th className="px-2 py-2 text-right"><ThBtn col="qtdeVol" align="right">Vol.</ThBtn></th>
             <th className="px-2 py-2 text-left"><ThBtn col="manifesto">Manif.</ThBtn></th>
@@ -880,27 +904,50 @@ function TabelaCtes({
                 <td className={`px-3 py-2 whitespace-nowrap ${cte.indicadorSaida ? TEXTO_INDICADOR[cte.indicadorSaida] : 'text-slate-600 dark:text-slate-400'}`}>
                   {cte.chegadaUnid ? formatarDataTabelaSemAno(cte.chegadaUnid) : ''}
                 </td>
-                <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{formatarDataTabelaSemAno(cte.prevEnt)}</td>
+                <td className="px-3 py-2 text-slate-600 dark:text-slate-400">
+                  {cte.agendado ? (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-violet-100 dark:bg-violet-900/35 text-violet-700 dark:text-violet-200 border border-violet-200 dark:border-violet-800 whitespace-nowrap">
+                      {formatarDataTabelaSemAno(cte.prevEnt)}
+                    </span>
+                  ) : (
+                    formatarDataTabelaSemAno(cte.prevEnt)
+                  )}
+                </td>
                 <td className="px-2 py-2 text-slate-700 dark:text-slate-300 max-w-[85px] truncate">{cte.remetente}</td>
                 <td className="px-2 py-2 text-slate-700 dark:text-slate-300 max-w-[85px] truncate">{cte.destinatario}</td>
-                <td
-                  className="px-2 py-2 text-slate-700 dark:text-slate-300 max-w-[110px] truncate"
-                  title={
-                    cte.descUltOcor
-                      ? `${(cte.codUltOcor ?? '').trim() ? `${String(cte.codUltOcor ?? '').trim()} - ` : ''}${cte.descUltOcor}${(cte.dataUltOcor ?? '').trim() ? ` (${String(cte.dataUltOcor ?? '').trim()})` : ''}`
-                      : ''
-                  }
-                >
-                  {cte.descUltOcor || '-'}
+                <td className="px-2 py-2">
+                  {(() => {
+                    const cod = String(cte.codUltOcor ?? '').trim();
+                    const tem = cod !== '' && cod !== '0';
+                    const title = cte.descUltOcor
+                      ? `${tem ? `${cod} - ` : ''}${cte.descUltOcor}${(cte.dataUltOcor ?? '').trim() ? ` (${String(cte.dataUltOcor ?? '').trim()})` : ''}`
+                      : '';
+                    return (
+                      <button
+                        type="button"
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold font-mono whitespace-nowrap ${ocorToneClass(cte.tipoUltOcor ?? '', tem)}`}
+                        title={title}
+                        onClick={(e) => { e.stopPropagation(); }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          setOcorDialogCte(cte);
+                          setOcorDialogOpen(true);
+                        }}
+                      >
+                        {tem ? cod : '-'}
+                      </button>
+                    );
+                  })()}
                 </td>
                 <td className="px-3 py-2 text-slate-600 dark:text-slate-400">{cte.cidade}/{cte.uf}</td>
                 <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{fmtMoedaBR(parseMoeda(cte.vlrNf))}</td>
-                <td className={`px-3 py-2 text-right ${((parsePeso(String(cte.peso ?? '0')) >= 4000) || (parseCubagem(String(cte.cubagem ?? '0')) >= 13.33)) ? 'text-orange-600 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{fmtMoedaBR(parseMoeda(cte.frete))}</td>
+                <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{fmtMoedaBR(parseMoeda(cte.frete))}</td>
                 <td className="px-2 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                   {(getDispFrete ? getDispFrete(cte) : parseMoeda(cte.frete)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
-                <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{fmtNumBR(parsePeso(cte.peso), 0, 2)}</td>
-                <td className="px-3 py-2 text-right text-slate-600 dark:text-slate-400">{cte.cubagem ? fmtNumBR(parseCubagem(cte.cubagem), 0, 4) : '-'}</td>
+                <td className={`px-3 py-2 text-right ${(parsePeso(String(cte.peso ?? '0')) >= 4000) ? 'text-orange-600 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{fmtNumBR(parsePeso(cte.peso), 0, 2)}</td>
+                <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{cte.pesoCalc ? fmtNumBR(parsePeso(cte.pesoCalc), 0, 2) : '-'}</td>
+                <td className={`px-3 py-2 text-right ${(parseCubagem(String(cte.cubagem ?? '0')) >= 13) ? 'text-orange-600 font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>{cte.cubagem ? fmtNumBR(parseCubagem(cte.cubagem), 0, 4) : '-'}</td>
                 <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{cte.qtdeVol ? fmtIntBR(Number(cte.qtdeVol)) : '-'}</td>
                 <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">{stripDv(cte.manifesto || '-') || '-'}</td>
                 {tipo === 'transito' && (
@@ -914,6 +961,48 @@ function TabelaCtes({
           })}
         </tbody>
       </table>
+      <Dialog
+        open={ocorDialogOpen}
+        onOpenChange={(v) => {
+          setOcorDialogOpen(v);
+          if (!v) setOcorDialogCte(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-[640px]">
+          <DialogHeader>
+            <DialogTitle>Última ocorrência</DialogTitle>
+            <DialogDescription>Duplo clique no badge para abrir.</DialogDescription>
+          </DialogHeader>
+          {ocorDialogCte ? (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">CT-e</div>
+                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">{stripDv(formatCteComDvFromAny({ ctrc: ocorDialogCte.ctrc, serCte: ocorDialogCte.serCte, nroCte: ocorDialogCte.nroCte }))}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">NF</div>
+                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">{ocorDialogCte.nfiscal || '-'}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Emissão</div>
+                <div className="text-slate-900 dark:text-slate-100">{ocorDialogCte.emissao ? formatarDataTabelaSemAno(ocorDialogCte.emissao) : '-'}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Data/Hora</div>
+                <div className="text-slate-900 dark:text-slate-100">{ocorDialogCte.dataUltOcor || '-'}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500 dark:text-slate-400">Código</div>
+                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">{String(ocorDialogCte.codUltOcor ?? '').trim() || '-'}</div>
+              </div>
+              <div className="col-span-2">
+                <div className="text-xs text-slate-500 dark:text-slate-400">Descrição</div>
+                <div className="text-slate-900 dark:text-slate-100">{ocorDialogCte.descUltOcor || '-'}</div>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -1675,9 +1764,9 @@ function TabelaEntrega({
                     );
                   })()}
                 </td>
-                <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{cte.peso ? `${fmtIntBR(Math.round(parsePeso(cte.peso)))} kg` : '-'}</td>
-                <td className="px-3 py-2 text-right text-slate-600 dark:text-slate-400">{cte.cubagem ? fmtNumBR(parseCubagem(cte.cubagem), 0, 4) : '-'}</td>
-                <td className={`px-3 py-2 text-right ${((parsePeso(String(cte.peso ?? '0')) >= 4000) || (parseCubagem(String(cte.cubagem ?? '0')) >= 13.33)) ? 'text-orange-600 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{fmtMoedaBR(parseMoeda(cte.frete))}</td>
+                <td className={`px-3 py-2 text-right ${(parsePeso(String(cte.peso ?? '0')) >= 4000) ? 'text-orange-600 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{cte.peso ? `${fmtIntBR(Math.round(parsePeso(cte.peso)))} kg` : '-'}</td>
+                <td className={`px-3 py-2 text-right ${(parseCubagem(String(cte.cubagem ?? '0')) >= 13) ? 'text-orange-600 font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>{cte.cubagem ? fmtNumBR(parseCubagem(cte.cubagem), 0, 4) : '-'}</td>
+                <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{fmtMoedaBR(parseMoeda(cte.frete))}</td>
                 <td className="px-2 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                   {(getDispFrete ? getDispFrete(cte) : parseMoeda(cte.frete)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
@@ -5258,12 +5347,122 @@ function ModalHub({
   );
 }
 
+type DestinoOrdemResumo = {
+  destino: string;
+  label: string;
+  tipo: 'UNIDADE' | 'SETOR';
+  qtdCtes: number;
+  peso: number;
+  frete: number;
+  freteDisponivel: number;
+};
+
+function ModalDestinosOrdemCarregamento({
+  destinos,
+  placa,
+  imprimindo,
+  onImprimir,
+  onFechar,
+}: {
+  destinos: DestinoOrdemResumo[];
+  placa: string;
+  imprimindo: string | null;
+  onImprimir: (destino: string) => void;
+  onFechar: () => void;
+}) {
+  const totCtes = destinos.reduce((a, d) => a + (Number(d.qtdCtes) || 0), 0);
+  const totPeso = destinos.reduce((a, d) => a + (Number(d.peso) || 0), 0);
+  const totFrete = destinos.reduce((a, d) => a + (Number(d.frete) || 0), 0);
+  const totFreteDisp = destinos.reduce((a, d) => a + (Number(d.freteDisponivel) || 0), 0);
+  const printing = imprimindo !== null;
+
+  return (
+    <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 w-[min(920px,calc(100vw-32px))] max-h-[calc(100vh-120px)] flex flex-col">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-700">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">Imprimir 1 Ordem por Destino</h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {placa ? `Carregamento · ${String(placa).toUpperCase()} · ` : ''}{destinos.length} destino{destinos.length === 1 ? '' : 's'}
+            </p>
+          </div>
+          <button onClick={onFechar} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors" title="Fechar" disabled={printing}>
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-auto">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800/90 backdrop-blur">
+              <tr className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                <th className="text-left font-semibold px-4 py-2">Destino</th>
+                <th className="text-right font-semibold px-3 py-2">CT-es</th>
+                <th className="text-right font-semibold px-3 py-2">Peso (kg)</th>
+                <th className="text-right font-semibold px-3 py-2">Frete R$</th>
+                <th className="text-right font-semibold px-3 py-2">Frete Disp. R$</th>
+                <th className="text-right font-semibold px-4 py-2">Ação</th>
+              </tr>
+            </thead>
+            <tbody>
+              {destinos.map((d) => {
+                const isPrinting = imprimindo === d.destino;
+                return (
+                  <tr key={`${d.tipo}:${d.destino}`} className="border-t border-slate-100 dark:border-slate-800">
+                    <td className="px-4 py-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${d.tipo === 'UNIDADE' ? 'bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'}`}>
+                          {d.tipo}
+                        </span>
+                        <span className="font-medium text-slate-800 dark:text-slate-100 truncate">{d.label}</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{fmtIntBR(d.qtdCtes)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{fmtIntBR(d.peso)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{fmtMoedaBR(d.frete)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{fmtMoedaBR(d.freteDisponivel)}</td>
+                    <td className="px-4 py-2 text-right">
+                      <Button
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white h-8"
+                        onClick={() => onImprimir(d.destino)}
+                        disabled={printing}
+                      >
+                        {isPrinting ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5 mr-1.5" />}
+                        Imprimir
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot className="border-t-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 font-semibold">
+              <tr>
+                <td className="px-4 py-2 text-slate-700 dark:text-slate-200">Total</td>
+                <td className="px-3 py-2 text-right tabular-nums">{fmtIntBR(totCtes)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{fmtIntBR(totPeso)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{fmtMoedaBR(totFrete)}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-emerald-600 dark:text-emerald-400">{fmtMoedaBR(totFreteDisp)}</td>
+                <td className="px-4 py-2" />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div className="flex justify-end gap-2 px-6 py-4 border-t border-slate-200 dark:border-slate-700">
+          <Button variant="outline" onClick={onFechar} disabled={printing}>Fechar</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ModalDadosOrdemCarregamento({
   unidade,
   placa,
   seqCarregamento,
   freteOriginal,
   rotaKm,
+  rotaKmVolta,
+  isTransferencia,
   pesoKg,
   cubM3,
   resumoSetoresEntrega,
@@ -5277,6 +5476,8 @@ function ModalDadosOrdemCarregamento({
   seqCarregamento: number;
   freteOriginal: number;
   rotaKm: number;
+  rotaKmVolta?: number | null;
+  isTransferencia?: boolean;
   pesoKg: number;
   cubM3: number;
   resumoSetoresEntrega: { setor: string; ctes: number; clientes: number }[];
@@ -5483,6 +5684,11 @@ function ModalDadosOrdemCarregamento({
   useEffect(() => {
     let alive = true;
     const run = async () => {
+      if (isTransferencia) {
+        setCalcTerceiroInfo(null);
+        setCalcTerceiroErro('');
+        return;
+      }
       const p = calcTerceiroPlaca.trim().toUpperCase();
       if (!p) {
         setCalcTerceiroInfo(null);
@@ -5531,13 +5737,15 @@ function ModalDadosOrdemCarregamento({
     };
     const t = setTimeout(run, 250);
     return () => { alive = false; clearTimeout(t); };
-  }, [calcTerceiroPlaca, resumoSetoresEntrega, unidade]);
+  }, [calcTerceiroPlaca, resumoSetoresEntrega, unidade, isTransferencia]);
 
   // Frete original do carregamento: soma de vlr_frete_cte (mesma base do frete disponível).
   const freteOriginalCarregamento = freteTotalCarregamento > 0 ? freteTotalCarregamento : (Number(freteOriginal) || 0);
 
   const calc = useMemo(() => {
-    const km = Number(rotaKm ?? 0) || 0;
+    const kmIda = Number(rotaKm ?? 0) || 0;
+    const kmVolta = Number(rotaKmVolta ?? 0) || 0;
+    const kmTotal = kmIda + kmVolta;
     const toNum = (v: any) => {
       if (v === null || v === undefined) return 0;
       if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
@@ -5562,9 +5770,9 @@ function ModalDadosOrdemCarregamento({
     const motor = toNum(p.custo_diario_motorista);
     const pernoite = toNum(p.custo_pernoite);
 
-    const litros = media > 0 ? km / media : 0;
+    const litros = media > 0 ? kmTotal / media : 0;
     const custoComb = diesel > 0 ? litros * diesel : 0;
-    const custoKm = km * (manut + pneus);
+    const custoKm = kmTotal * (manut + pneus);
     const custoDia = diasOp * (vlrDiaria + fixo + motor);
     const diasP = Math.max(0, diasOp - 1);
     const custoPernoite = diasP * pernoite;
@@ -5573,7 +5781,10 @@ function ModalDadosOrdemCarregamento({
     const totalTerceiro = Number(calcTerceiroInfo?.total ?? 0) || 0;
 
     return {
-      km,
+      km: kmTotal,
+      kmIda,
+      kmVolta,
+      kmTotal,
       diasOp,
       diasP,
       litros,
@@ -5584,7 +5795,9 @@ function ModalDadosOrdemCarregamento({
       totalFrota,
       totalTerceiro,
     };
-  }, [rotaKm, calcDiasOperacao, calcDiesel, calcParams, calcTerceiroInfo]);
+  }, [rotaKm, rotaKmVolta, calcDiasOperacao, calcDiesel, calcParams, calcTerceiroInfo]);
+
+  const fmtKm = (v: number) => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
   const salvar = async (concluir: () => Promise<void>) => {
     if (saving || loading) return;
@@ -5769,7 +5982,9 @@ function ModalDadosOrdemCarregamento({
                 </div>
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                {calc.km > 0 ? `${calc.km.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km` : '0 km'}
+                {fmtKm(calc.kmIda)} km ida
+                {calc.kmVolta > 0 ? ` · ${fmtKm(calc.kmVolta)} km retorno` : ''}
+                {` · ${fmtKm(calc.kmTotal)} km total`}
                 {calcTipoVeiculo ? ` · ${calcTipoVeiculo}` : ''}
               </div>
             </div>
@@ -5801,7 +6016,7 @@ function ModalDadosOrdemCarregamento({
               <div className="grid grid-cols-1 gap-2">
                 <div className="space-y-1">
                   <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">Placa simulação</label>
-                  <FilterSelectVeiculo value={calcTerceiroPlaca} onChange={setCalcTerceiroPlaca} placeholder="Buscar placa" />
+                  <FilterSelectVeiculo value={calcTerceiroPlaca} onChange={setCalcTerceiroPlaca} placeholder="Buscar placa" disabled={!!isTransferencia} />
                 </div>
               </div>
             </div>
@@ -5813,11 +6028,16 @@ function ModalDadosOrdemCarregamento({
                     Previsão Frota{calcTipoVeiculo ? ` - ${calcTipoVeiculo}` : ''}
                   </div>
                   <div className="text-[11px] text-amber-900/70 dark:text-amber-200/70 font-mono">
-                    {calc.km > 0 ? `${calc.km.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km` : '0 km'}
+                    {fmtKm(calc.kmTotal)} km
                   </div>
                 </div>
                 <div className="mt-2 text-lg font-extrabold text-amber-900 dark:text-amber-200 tabular-nums">
                   {calc.totalFrota.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-amber-900/80 dark:text-amber-200/80 font-mono">
+                  <span>Ida: {fmtKm(calc.kmIda)} km</span>
+                  <span>Retorno: {fmtKm(calc.kmVolta)} km</span>
+                  <span className="font-semibold">Total: {fmtKm(calc.kmTotal)} km</span>
                 </div>
                 <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-amber-900/80 dark:text-amber-200/80">
                   <div className="flex justify-between gap-2"><span>Combustível</span><span className="font-mono">{calc.custoComb.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
@@ -5827,36 +6047,44 @@ function ModalDadosOrdemCarregamento({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50 dark:bg-sky-950/20 p-3">
+              <div className={`rounded-xl border p-3 ${isTransferencia ? 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/40 opacity-60' : 'border-sky-200 dark:border-sky-900/60 bg-sky-50 dark:bg-sky-950/20'}`}>
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-extrabold text-sky-900 dark:text-sky-200">Previsão Terceiro</div>
-                  <div className="text-[11px] text-sky-900/70 dark:text-sky-200/70 font-mono">
-                    {calc.km > 0 ? `${calc.km.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km` : '0 km'}
-                    {calcTerceiroPlaca.trim() ? ` · ${calcTerceiroPlaca.trim().toUpperCase()}${calcTerceiroTipo ? ` (${calcTerceiroTipo})` : ''}` : ''}
+                  <div className={`text-xs font-extrabold ${isTransferencia ? 'text-slate-500 dark:text-slate-400' : 'text-sky-900 dark:text-sky-200'}`}>Previsão Terceiro</div>
+                  <div className={`text-[11px] font-mono ${isTransferencia ? 'text-slate-400 dark:text-slate-500' : 'text-sky-900/70 dark:text-sky-200/70'}`}>
+                    {isTransferencia ? '' : (calc.kmTotal > 0 ? `${fmtKm(calc.kmTotal)} km` : '0 km')}
+                    {!isTransferencia && calcTerceiroPlaca.trim() ? ` · ${calcTerceiroPlaca.trim().toUpperCase()}${calcTerceiroTipo ? ` (${calcTerceiroTipo})` : ''}` : ''}
                   </div>
                 </div>
-                <div className="mt-2 text-lg font-extrabold text-sky-900 dark:text-sky-200 tabular-nums">
-                  {calcTerceiroLoading ? '…' : calc.totalTerceiro.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div className="mt-1 text-[11px] text-sky-900/80 dark:text-sky-200/80 space-y-0.5">
-                  {calcTerceiroLoading ? (
-                    <div className="flex items-center gap-2 text-sky-900/70 dark:text-sky-200/70">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Calculando custo do terceiro...</span>
+                {isTransferencia ? (
+                  <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    Cálculo indisponível para carregamentos de transferência.
+                  </div>
+                ) : (
+                  <>
+                    <div className="mt-2 text-lg font-extrabold text-sky-900 dark:text-sky-200 tabular-nums">
+                      {calcTerceiroLoading ? '…' : calc.totalTerceiro.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </div>
-                  ) : null}
-                  {calcTerceiroPlaca.trim() && !calcTerceiroLoading && !calcTerceiroInfo ? (
-                    <div className="text-red-700 dark:text-red-300">
-                      {calcTerceiroErro || 'Não foi possível calcular para esta placa.'}
+                    <div className="mt-1 text-[11px] text-sky-900/80 dark:text-sky-200/80 space-y-0.5">
+                      {calcTerceiroLoading ? (
+                        <div className="flex items-center gap-2 text-sky-900/70 dark:text-sky-200/70">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Calculando custo do terceiro...</span>
+                        </div>
+                      ) : null}
+                      {calcTerceiroPlaca.trim() && !calcTerceiroLoading && !calcTerceiroInfo ? (
+                        <div className="text-red-700 dark:text-red-300">
+                          {calcTerceiroErro || 'Não foi possível calcular para esta placa.'}
+                        </div>
+                      ) : null}
+                      {calcTerceiroInfo ? (
+                        <>
+                          <div className="flex justify-between gap-2"><span>Entregas (setores)</span><span className="font-mono">{calcTerceiroInfo.parcelaSetores.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+                          <div className="flex justify-between gap-2"><span>Diária (maior setor)</span><span className="font-mono">{calcTerceiroInfo.diaria.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+                        </>
+                      ) : null}
                     </div>
-                  ) : null}
-                  {calcTerceiroInfo ? (
-                    <>
-                      <div className="flex justify-between gap-2"><span>Entregas (setores)</span><span className="font-mono">{calcTerceiroInfo.parcelaSetores.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
-                      <div className="flex justify-between gap-2"><span>Diária (maior setor)</span><span className="font-mono">{calcTerceiroInfo.diaria.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
-                    </>
-                  ) : null}
-                </div>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -5968,6 +6196,8 @@ function ModalRotaCarregamento({
   const [dragParadaKey, setDragParadaKey] = useState<string | null>(null);
   const [dragParadaOver, setDragParadaOver] = useState<string | null>(null);
   const [dadosOrdemAberto, setDadosOrdemAberto] = useState(false);
+  const [destinosOrdemAberto, setDestinosOrdemAberto] = useState(false);
+  const [imprimindoDestino, setImprimindoDestino] = useState<string | null>(null);
   const [geoEditarKey, setGeoEditarKey] = useState<string | null>(null);
   const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
   const [rotaMaximizada, setRotaMaximizada] = useState(false);
@@ -6077,7 +6307,7 @@ function ModalRotaCarregamento({
       cep: string;
       cidade: string;
       uf: string;
-      ctes: { ser: string; nro: number; ordem: number; ctrc: string; destino: string; setor: string; emissao: string; prev: string; peso: number; frete: number; cubagem: number; qtde_vol: number; cidade: string; pagador: string; destinatario: string; nfs: string }[];
+      ctes: { ser: string; nro: number; ordem: number; ctrc: string; destino: string; setor: string; emissao: string; prev: string; peso: number; frete: number; cubagem: number; qtde_vol: number; cidade: string; pagador: string; destinatario: string; nfs: string; pesoCalc: number; freteDisp: number }[];
       lat: number | null;
       lng: number | null;
     }>();
@@ -6086,7 +6316,7 @@ function ModalRotaCarregamento({
       tipo: 'TRANSFERENCIA';
       unidade: string;
       titulo: string;
-      ctes: { ser: string; nro: number; ordem: number; ctrc: string; destino: string; setor: string; emissao: string; prev: string; peso: number; frete: number; cubagem: number; qtde_vol: number; cidade: string; pagador: string; destinatario: string; nfs: string }[];
+      ctes: { ser: string; nro: number; ordem: number; ctrc: string; destino: string; setor: string; emissao: string; prev: string; peso: number; frete: number; cubagem: number; qtde_vol: number; cidade: string; pagador: string; destinatario: string; nfs: string; pesoCalc: number; freteDisp: number }[];
       lat: number | null;
       lng: number | null;
     }>();
@@ -6120,7 +6350,9 @@ function ModalRotaCarregamento({
       const emissao = norm(c?.data_emissao ?? '');
       const prev = norm(c?.data_prev_ent ?? '');
       const ordem = Number(c?.ordem ?? 0) || 0;
-      const itemCte = { ser, nro, ordem, ctrc, destino: unidadeDestino, setor: setorEntrega, emissao, prev, peso: Number.isFinite(peso) ? peso : 0, frete: Number.isFinite(frete) ? frete : 0, cubagem: Number.isFinite(cubagem) ? cubagem : 0, qtde_vol: Number.isFinite(qtdeVol) ? qtdeVol : 0, cidade: cidadeDestino, pagador, destinatario, nfs };
+      const pesoCalc = (c as any)?.peso_calc !== null && (c as any)?.peso_calc !== undefined && String((c as any).peso_calc) !== '' ? Number((c as any).peso_calc) : 0;
+      const freteDisp = (c as any)?.frete_disponivel !== null && (c as any)?.frete_disponivel !== undefined && String((c as any).frete_disponivel) !== '' ? Number((c as any).frete_disponivel) : 0;
+      const itemCte = { ser, nro, ordem, ctrc, destino: unidadeDestino, setor: setorEntrega, emissao, prev, peso: Number.isFinite(peso) ? peso : 0, frete: Number.isFinite(frete) ? frete : 0, cubagem: Number.isFinite(cubagem) ? cubagem : 0, qtde_vol: Number.isFinite(qtdeVol) ? qtdeVol : 0, cidade: cidadeDestino, pagador, destinatario, nfs, pesoCalc: Number.isFinite(pesoCalc) ? pesoCalc : 0, freteDisp: Number.isFinite(freteDisp) ? freteDisp : 0 };
 
       if (isEntregaCte) {
         const baseTitulo = destinatario;
@@ -6545,6 +6777,7 @@ function ModalRotaCarregamento({
   const [routeCoords, setRouteCoords] = useState<{ lat: number; lng: number }[]>([]);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeDistanceKm, setRouteDistanceKm] = useState<number | null>(null);
+  const [routeReturnKm, setRouteReturnKm] = useState<number | null>(null);
   const [xlsxLoading, setXlsxLoading] = useState(false);
 
   useEffect(() => {
@@ -6590,6 +6823,38 @@ function ModalRotaCarregamento({
     };
     void fetchRoute().finally(() => setRouteLoading(false));
   }, [pontosOrdenados, geoRunning]);
+
+  // Quilometragem de retorno: distância entre a última entrega e a unidade de origem (base).
+  useEffect(() => {
+    if (geoRunning) return;
+    const fetchReturn = async () => {
+      const ultimaEntrega = [...pontosOrdenados].reverse().find((p) => p.tipo === 'ENTREGA') ?? null;
+      const u = unidadesMap.get(String(origem ?? '').trim().toUpperCase());
+      const origemOk = !!u
+        && Number.isFinite(u.lat as any) && Number.isFinite(u.lng as any)
+        && !((u.lat as number) === 0 && (u.lng as number) === 0);
+      if (!ultimaEntrega || !origemOk) { setRouteReturnKm(null); return; }
+      const coordsStr = `${ultimaEntrega.lng},${ultimaEntrega.lat};${(u!.lng as number)},${(u!.lat as number)}`;
+      try {
+        let distM = 0;
+        const token = getToken();
+        if (token) {
+          const resp = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${coordsStr}?overview=false&access_token=${token}`);
+          const data = await resp.json();
+          distM = Number(data?.routes?.[0]?.distance ?? 0) || 0;
+        }
+        if (!(distM > 0)) {
+          const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=false`);
+          const data = await resp.json();
+          distM = Number(data?.routes?.[0]?.distance ?? 0) || 0;
+        }
+        setRouteReturnKm(distM > 0 ? (distM / 1000) : null);
+      } catch {
+        setRouteReturnKm(null);
+      }
+    };
+    void fetchReturn();
+  }, [pontosOrdenados, unidadesMap, origem, geoRunning]);
 
   useEffect(() => {
     if (!leafletLoaded) return;
@@ -6737,12 +7002,37 @@ function ModalRotaCarregamento({
             const key = decodeURIComponent(keyEnc);
             const cur = key ? coordsByKey[key] : null;
             const pre = cur ? `${Number(cur.lat).toFixed(6).replace('.', ',')},${Number(cur.lng).toFixed(6).replace('.', ',')}` : '';
-            const ans = window.prompt('Informe latitude e longitude (ex: -29.123456,-51.123456)', pre);
+            const ans = window.prompt('Informe latitude e longitude (ex: -29,123456,-51,123456)', pre);
             if (!ans) return;
-            const parts = ans.split(/[\s;]+/).join(' ').split(',').map((x) => x.trim()).filter(Boolean);
-            if (parts.length < 2) { toast.error('Informe no formato LAT,LON'); return; }
-            const lat = Number(String(parts[0]).replace(',', '.'));
-            const lng = Number(String(parts[1]).replace(',', '.'));
+            const parsed = (() => {
+              const s = String(ans).trim();
+              if (!s) return null;
+              const norm = (x: string) => Number(String(x).trim().replace(',', '.'));
+              // 1) separador de campos por espaço ou ';' (ex: "-29,123456 -51,123456")
+              let parts = s.split(/[\s;]+/).filter(Boolean);
+              if (parts.length === 2) {
+                const lat = norm(parts[0]);
+                const lng = norm(parts[1]);
+                if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+              }
+              // 2) separador de campos por vírgula, com decimal em ponto (ex: "-29.123456,-51.123456")
+              parts = s.split(',').map((x) => x.trim()).filter(Boolean);
+              if (parts.length === 2) {
+                const lat = norm(parts[0]);
+                const lng = norm(parts[1]);
+                if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+              }
+              // 3) vírgula como separador decimal (ex: "-29,123456,-51,123456")
+              if (parts.length === 4) {
+                const lat = norm(`${parts[0]}.${parts[1]}`);
+                const lng = norm(`${parts[2]}.${parts[3]}`);
+                if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+              }
+              return null;
+            })();
+            if (!parsed) { toast.error('Informe no formato LAT,LON'); return; }
+            const lat = parsed.lat;
+            const lng = parsed.lng;
             if (!Number.isFinite(lat) || !Number.isFinite(lng)) { toast.error('Latitude/Longitude inválidas.'); return; }
             if (lat < -90 || lat > 90 || lng < -180 || lng > 180) { toast.error('Latitude/Longitude fora do intervalo.'); return; }
             if (key) setGeoUserLockedByKey((prev) => ({ ...(prev || {}), [key]: true }));
@@ -6891,6 +7181,84 @@ function ModalRotaCarregamento({
       if (ordemSyncRef.current.t) clearTimeout(ordemSyncRef.current.t);
     };
   }, [ctesOrdem, salvarOrdemCtes]);
+
+  const destinosOrdemResumo = useMemo<DestinoOrdemResumo[]>(() => {
+    const out: DestinoOrdemResumo[] = [];
+    const seen = new Set<string>();
+    const transfMap = new Map(grupos.transferencia.map((g) => [String(g.unidade ?? '').toUpperCase(), g]));
+    const soma = (ctes: any[]) => {
+      let peso = 0;
+      let frete = 0;
+      let freteDisp = 0;
+      for (const c of ctes) {
+        peso += Number((c as any)?.peso ?? 0) || 0;
+        frete += Number((c as any)?.frete ?? 0) || 0;
+        freteDisp += Number((c as any)?.freteDisp ?? 0) || 0;
+      }
+      return { peso, frete, freteDisp };
+    };
+
+    // Unidades destinatárias (carregamento de transferência)
+    for (const uSigla of unidadesOrdem.slice(1)) {
+      const u = String(uSigla ?? '').toUpperCase().trim();
+      if (!u || u === 'FEC') continue;
+      const g = transfMap.get(u);
+      if (!g) continue;
+      if (seen.has(u)) continue;
+      seen.add(u);
+      const ctes = Array.isArray((g as any).ctes) ? ((g as any).ctes as any[]) : [];
+      const nome = unidadesMap.get(u)?.nome ?? '';
+      const s = soma(ctes);
+      out.push({
+        destino: u,
+        label: `UNIDADE ${u}${nome ? ` - ${nome}` : ''}`,
+        tipo: 'UNIDADE',
+        qtdCtes: ctes.length,
+        peso: s.peso,
+        frete: s.frete,
+        freteDisponivel: s.freteDisp,
+      });
+    }
+
+    // Setores de entrega (carregamento de entrega)
+    const setorMap = new Map<string, any[]>();
+    for (const g of grupos.entrega) {
+      const ctes = Array.isArray((g as any).ctes) ? ((g as any).ctes as any[]) : [];
+      for (const c of ctes) {
+        const setorRaw = String((c as any)?.setor ?? (c as any)?.setor_cte ?? '').trim().toUpperCase();
+        const setor = setorRaw || String(carregamento.placa_provisoria ?? '').toUpperCase();
+        if (!setor) continue;
+        const arr = setorMap.get(setor) ?? [];
+        arr.push(c);
+        setorMap.set(setor, arr);
+      }
+    }
+    for (const setor of Array.from(setorMap.keys()).sort((a, b) => a.localeCompare(b))) {
+      if (seen.has(setor)) continue;
+      seen.add(setor);
+      const ctes = setorMap.get(setor) ?? [];
+      const s = soma(ctes);
+      out.push({
+        destino: setor,
+        label: setor,
+        tipo: 'SETOR',
+        qtdCtes: ctes.length,
+        peso: s.peso,
+        frete: s.frete,
+        freteDisponivel: s.freteDisp,
+      });
+    }
+
+    return out;
+  }, [grupos, unidadesOrdem, unidadesMap, carregamento.placa_provisoria]);
+
+  const abrirDestinosOrdem = useCallback(async () => {
+    if (destinosOrdemResumo.length === 0) {
+      toast.error('Nenhum destino encontrado para gerar as ordens.');
+      return;
+    }
+    setDestinosOrdemAberto(true);
+  }, [destinosOrdemResumo]);
 
   const exportarOrdemCarregamento = useCallback(async () => {
     if (xlsxLoading) return;
@@ -7094,9 +7462,10 @@ function ModalRotaCarregamento({
     }
   }, [xlsxLoading, grupos.entrega, grupos.transferencia, pontosOrdenados, unidadesOrdem, unidadesMap, origem, carregamento.placa_provisoria, routeDistanceKm]);
 
-  const exportarOrdemCarregamentoPorDestino = useCallback(async () => {
+  const exportarOrdemCarregamentoPorDestino = useCallback(async (destinoEscolhido?: string) => {
     if (xlsxLoading) return;
     setXlsxLoading(true);
+    if (destinoEscolhido) setImprimindoDestino(destinoEscolhido);
     try {
       await salvarOrdemCtes(ctesOrdem);
       const entregaByKey = new Map(grupos.entrega.map((g) => [g.key, g]));
@@ -7194,8 +7563,11 @@ function ModalRotaCarregamento({
         throw new Error('Nenhum destino encontrado para gerar as planilhas.');
       }
 
+      // Quando um destino específico é escolhido, imprime apenas ele (sempre filtrado).
+      const destinosAlvo = destinoEscolhido ? [destinoEscolhido] : destinos;
+
       // Com um único destino, a ordem deve ser idêntica à exportação única.
-      const filtrarPorDestino = destinos.length > 1;
+      const filtrarPorDestino = destinoEscolhido ? true : destinos.length > 1;
       const rotaTxt = unidadesOrdem.filter(Boolean).join(' → ');
       const mapImage = await (async () => {
         try {
@@ -7287,7 +7659,7 @@ function ModalRotaCarregamento({
 
       const token = localStorage.getItem('auth_token');
       const baseName = `ordem_carregamento_${carregamento.placa_provisoria}_${new Date().toISOString().split('T')[0]}`;
-      for (const destino of destinos) {
+      for (const destino of destinosAlvo) {
         const resp = await fetch(
           `${ENVIRONMENT.apiBaseUrl}/dashboards/disponiveis/exportar_ordem_carregamento.php`,
           {
@@ -7330,12 +7702,13 @@ function ModalRotaCarregamento({
         window.URL.revokeObjectURL(url);
         document.body.removeChild(a);
       }
-      if (destinos.length === 1) toast.success('Planilha gerada com sucesso!');
-      else toast.success(`Planilhas geradas: ${destinos.length}`);
+      if (destinosAlvo.length === 1) toast.success('Planilha gerada com sucesso!');
+      else toast.success(`Planilhas geradas: ${destinosAlvo.length}`);
     } catch (e: any) {
       toast.error(e?.message || 'Erro ao gerar planilha.');
     } finally {
       setXlsxLoading(false);
+      setImprimindoDestino(null);
     }
   }, [xlsxLoading, grupos.entrega, grupos.transferencia, pontosOrdenados, unidadesOrdem, unidadesMap, origem, carregamento.placa_provisoria, carregamento.seq_carregamento, routeDistanceKm, salvarOrdemCtes, ctesOrdem]);
 
@@ -7613,7 +7986,7 @@ function ModalRotaCarregamento({
     const only = n.replace(/\D+/g, '');
     return only || n || '-';
   };
-  const renderCtes = (items: { ser: string; nro: number; ctrc: string; destino: string; emissao: string; prev: string; peso?: number; frete?: number; cidade?: string; pagador?: string; destinatario?: string; cubagem?: number; qtde_vol?: number; nfs?: string }[]) => {
+  const renderCtes = (items: { ser: string; nro: number; ctrc: string; destino: string; emissao: string; prev: string; peso?: number; frete?: number; cidade?: string; pagador?: string; destinatario?: string; cubagem?: number; qtde_vol?: number; nfs?: string; pesoCalc?: number; freteDisp?: number }[]) => {
     const list = [...items];
     const dir = cteRotaSortDir === 'asc' ? 1 : -1;
     const cmpStr = (a: string, b: string) => a.localeCompare(b);
@@ -7632,8 +8005,10 @@ function ModalRotaCarregamento({
     const totFrete = list.reduce((s, c) => s + (Number(c.frete ?? 0) || 0), 0);
     const totVol = list.reduce((s, c) => s + (Number((c as any).qtde_vol ?? 0) || 0), 0);
     const totCub = list.reduce((s, c) => s + (Number((c as any).cubagem ?? 0) || 0), 0);
+    const totPesoCalc = list.reduce((s, c) => s + (Number((c as any).pesoCalc ?? 0) || 0), 0);
+    const totFreteDisp = list.reduce((s, c) => s + (Number((c as any).freteDisp ?? 0) || 0), 0);
     const gridCols = rotaMaximizada
-      ? 'grid-cols-[minmax(84px,auto)_56px_minmax(0,1fr)_minmax(0,1fr)_44px_44px_minmax(0,1fr)_44px_58px_64px_72px]'
+      ? 'grid-cols-[minmax(84px,auto)_56px_minmax(0,1fr)_minmax(0,1fr)_44px_44px_minmax(0,1fr)_44px_58px_64px_72px_64px_72px]'
       : 'grid-cols-[minmax(84px,auto)_minmax(0,1fr)_minmax(0,1fr)_44px_44px_minmax(0,1fr)_64px_72px]';
     return (
       <div className="mt-2">
@@ -7666,6 +8041,8 @@ function ModalRotaCarregamento({
             <button type="button" className="text-right hover:text-slate-800 dark:hover:text-slate-100" onClick={() => toggleCteRotaSort('frete')}>
               Frete (R$){cteRotaSortKey === 'frete' ? (cteRotaSortDir === 'asc' ? <ChevronDown className="w-3 h-3 inline ml-1 rotate-180" /> : <ChevronDown className="w-3 h-3 inline ml-1" />) : null}
             </button>
+            {rotaMaximizada ? <span className="text-right">Peso Cálc.</span> : null}
+            {rotaMaximizada ? <span className="text-right">Frete Disp.</span> : null}
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {list.map((c) => (
@@ -7681,6 +8058,8 @@ function ModalRotaCarregamento({
                 {rotaMaximizada ? <span className="text-right font-mono text-slate-700 dark:text-slate-200">{fmtNumBR(Number((c as any).cubagem ?? 0) || 0, 3, 3)}</span> : null}
                 <span className="text-right font-mono text-slate-700 dark:text-slate-200">{(Number(c.peso ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
                 <span className="text-right font-mono text-slate-700 dark:text-slate-200">{(Number(c.frete ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                {rotaMaximizada ? <span className="text-right font-mono text-slate-700 dark:text-slate-200">{(Number((c as any).pesoCalc ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span> : null}
+                {rotaMaximizada ? <span className="text-right font-mono text-emerald-700 dark:text-emerald-300">{(Number((c as any).freteDisp ?? 0) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> : null}
               </div>
             ))}
           </div>
@@ -7697,6 +8076,8 @@ function ModalRotaCarregamento({
             {rotaMaximizada ? <span className="text-right font-mono">{fmtNumBR(totCub, 3, 3)}</span> : null}
             <span className="text-right font-mono">{totPeso.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span>
             <span className="text-right font-mono">{totFrete.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            {rotaMaximizada ? <span className="text-right font-mono">{totPesoCalc.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</span> : null}
+            {rotaMaximizada ? <span className="text-right font-mono text-emerald-700 dark:text-emerald-300">{totFreteDisp.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> : null}
           </div>
         </div>
       </div>
@@ -8050,13 +8431,24 @@ function ModalRotaCarregamento({
           seqCarregamento={Number((carregamento as any)?.seq_carregamento ?? 0) || 0}
           freteOriginal={Number(totaisLista.frete ?? 0) || 0}
           rotaKm={Number(routeDistanceKm ?? 0) || 0}
+          rotaKmVolta={routeReturnKm}
+          isTransferencia={isTransferCarreg}
           pesoKg={totaisCalc.peso}
           cubM3={totaisCalc.cub}
           resumoSetoresEntrega={resumoSetoresEntrega}
           tipoVeiculoSugestao={tipoVeiculoSugestao}
           onFechar={() => setDadosOrdemAberto(false)}
           onConcluirSalvar={exportarOrdemCarregamento}
-          onConcluirSalvarPorDestino={exportarOrdemCarregamentoPorDestino}
+          onConcluirSalvarPorDestino={abrirDestinosOrdem}
+        />
+      )}
+      {destinosOrdemAberto && (
+        <ModalDestinosOrdemCarregamento
+          destinos={destinosOrdemResumo}
+          placa={String(carregamento.placa_provisoria ?? '')}
+          imprimindo={imprimindoDestino}
+          onImprimir={(destino) => { void exportarOrdemCarregamentoPorDestino(destino); }}
+          onFechar={() => setDestinosOrdemAberto(false)}
         />
       )}
       {geoEditarKey && (
@@ -9720,6 +10112,7 @@ function CarregamentoArea({
             peso: (Number(t1.peso ?? 0) || 0) + (Number(t2.peso ?? 0) || 0),
             cubagem: (Number(t1.cubagem ?? 0) || 0) + (Number(t2.cubagem ?? 0) || 0),
             vlr_frete: (Number(t1.vlr_frete ?? 0) || 0) + (Number(t2.vlr_frete ?? 0) || 0),
+            vlr_merc: (Number((t1 as any).vlr_merc ?? 0) || 0) + (Number((t2 as any).vlr_merc ?? 0) || 0),
             qtde_vol: (Number(t1.qtde_vol ?? 0) || 0) + (Number(t2.qtde_vol ?? 0) || 0),
           });
         }
@@ -10072,7 +10465,7 @@ function CarregamentoArea({
                               <td className={`px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap ${freteTotal > 0 ? pctClass : 'text-slate-500 dark:text-slate-400'}`}>{freteTotal > 0 ? `${pctTer.toFixed(0)}%` : '—'}</td>
                             </>
                           )}
-                          <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">{fmtMoneySemSimbolo((Number(c.total_mercadoria ?? 0) || 0) + (c2 ? (Number(c2.total_mercadoria ?? 0) || 0) : 0))}</td>
+                          <td className={`px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap ${(isBNR && (((c as any).bnr_merc_critico ?? false) || ((c2 as any)?.bnr_merc_critico ?? false))) ? 'text-red-700 dark:text-red-400 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{fmtMoneySemSimbolo((Number(c.total_mercadoria ?? 0) || 0) + (c2 ? (Number(c2.total_mercadoria ?? 0) || 0) : 0))}</td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">{fmtNum((Number(c.total_peso ?? 0) || 0) + (c2 ? (Number(c2.total_peso ?? 0) || 0) : 0), 2)}</td>
                           <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">{fmtNum((Number(c.total_cubagem ?? 0) || 0) + (c2 ? (Number(c2.total_cubagem ?? 0) || 0) : 0), 3)}</td>
                           <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">{iniK ? dtLabelSemAno(iniK, c.hora_criacao) : ''}</td>
@@ -10182,13 +10575,9 @@ function CarregamentoArea({
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2">
-                            <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Linha</div>
-                            <div className="text-sm font-mono font-semibold text-slate-800 dark:text-slate-200 truncate" title={linhaLabel}>{linhaLabel}</div>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2">
-                            <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Destino</div>
-                            <div className="text-sm font-mono font-semibold text-slate-800 dark:text-slate-200">
+                          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 sm:col-span-2">
+                            <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Destinos</div>
+                            <div className="text-sm font-mono font-semibold text-slate-800 dark:text-slate-200 break-words">
                               {(() => {
                                 const anyC = c as any;
                                 const lista = String(anyC.destinos_card ?? c.destinos_card ?? '').toUpperCase();
@@ -10197,10 +10586,12 @@ function CarregamentoArea({
                               })()}
                             </div>
                           </div>
-                          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 sm:col-span-2">
-                            <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Paradas (intermediárias)</div>
-                            <div className="text-sm font-mono text-slate-700 dark:text-slate-200 break-words">{String(c.paradas ?? '') || '—'}</div>
-                          </div>
+                          {String(c.paradas ?? '').trim() ? (
+                            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 sm:col-span-2">
+                              <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Paradas (intermediárias)</div>
+                              <div className="text-sm font-mono text-slate-700 dark:text-slate-200 break-words">{String(c.paradas ?? '')}</div>
+                            </div>
+                          ) : null}
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -10227,7 +10618,7 @@ function CarregamentoArea({
                           )}
                           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2">
                             <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Mercadoria (R$)</div>
-                            <div className="text-sm font-mono font-semibold text-slate-800 dark:text-slate-200">{fmtMoney((Number(c.total_mercadoria ?? 0) || 0) + (c2 ? (Number(c2.total_mercadoria ?? 0) || 0) : 0))}</div>
+                            <div className={`text-sm font-mono font-semibold ${(isBNR && (((c as any).bnr_merc_critico ?? false) || ((c2 as any)?.bnr_merc_critico ?? false))) ? 'text-red-700 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'}`}>{fmtMoney((Number(c.total_mercadoria ?? 0) || 0) + (c2 ? (Number(c2.total_mercadoria ?? 0) || 0) : 0))}</div>
                           </div>
                           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2">
                             <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Peso (kg)</div>
@@ -10244,6 +10635,21 @@ function CarregamentoArea({
                           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2">
                             <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Fim</div>
                             <div className="text-sm font-mono text-slate-800 dark:text-slate-200">{fimK ? dtLabel(fimK, c.hora_finalizacao) : '—'}</div>
+                          </div>
+                          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2">
+                            <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Impressão</div>
+                            {(() => {
+                              const dk = toKey((c as any).data_impressao ?? '');
+                              const hr = String((c as any).hora_impressa ?? '').trim();
+                              const lg = String((c as any).login_impressao ?? '').trim();
+                              const has = !!dk;
+                              return (
+                                <>
+                                  <div className="text-sm font-mono text-slate-800 dark:text-slate-200">{has ? dtLabel(dk, hr || undefined) : '—'}</div>
+                                  {lg ? <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={lg}>{lg}</div> : null}
+                                </>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -10317,7 +10723,7 @@ function CarregamentoArea({
                     <DialogDescription>Lista de CT-es envolvidos no carregamento</DialogDescription>
                   </DialogHeader>
                   <div className="min-h-0 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
-                    <div className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_75px_75px]'} gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400`}>
+                    <div className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]'} gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400`}>
                       {calCtesPlacas ? <span>Placa</span> : null}
                       <span>CTRC</span>
                       <span>NFs</span>
@@ -10326,6 +10732,7 @@ function CarregamentoArea({
                       <span>Prev. Entr.</span>
                       <span>Dest.</span>
                       <span>Pagador</span>
+                      <span className="text-right">Merc. (R$)</span>
                       <span className="text-right">Frete (R$)</span>
                       <span className="text-right">Peso (Kg)</span>
                       <span className="text-right">Cub. (m³)</span>
@@ -10339,7 +10746,7 @@ function CarregamentoArea({
                       ) : calCtesLista.length === 0 ? (
                         <div className="px-3 py-6 text-xs text-slate-500 dark:text-slate-400 text-center">—</div>
                       ) : calCtesLista.map((cte: any, idx: number) => (
-                        <div key={`${cte.seq_cte ?? idx}-${idx}`} className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_75px_75px]'} gap-2 px-3 py-2 text-[11px] border-b border-slate-100 dark:border-slate-800`}>
+                        <div key={`${cte.seq_cte ?? idx}-${idx}`} className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]'} gap-2 px-3 py-2 text-[11px] border-b border-slate-100 dark:border-slate-800`}>
                           {calCtesPlacas ? <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{String(cte.__placa ?? '').toUpperCase() || '-'}</span> : null}
                           <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{cte.ctrc}</span>
                           <span className="self-center font-mono text-xs text-slate-600 dark:text-slate-400">{primeiraNfNfs(String(cte.nfs ?? '')) || '-'}</span>
@@ -10353,6 +10760,7 @@ function CarregamentoArea({
                             {cte.sigla_dest ?? '-'}
                           </span>
                           <span className="self-center truncate text-slate-600 dark:text-slate-300">{cte.nome_pag || '-'}</span>
+                          <span className={`self-center text-right font-mono text-xs whitespace-nowrap ${(isBNR && String(cte.cnpj_emit ?? '').replace(/\D/g, '') === '88933114003827' && Number(cte.vlr_merc ?? 0) >= 300000) ? 'text-red-700 dark:text-red-400 font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>{Number(cte.vlr_merc ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                           <span className="self-center text-right font-mono text-xs font-semibold text-indigo-700 dark:text-indigo-300">{Number(cte.vlr_frete ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                           <span className="self-center text-right font-mono text-xs text-slate-600 dark:text-slate-400">{Number(cte.peso ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                           <span className="self-center text-right font-mono text-xs text-slate-600 dark:text-slate-400">{Number(cte.cubagem ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
@@ -10360,7 +10768,7 @@ function CarregamentoArea({
                       ))}
                     </div>
                     {calCtesTotais && (
-                      <div className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_75px_75px]'} gap-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300`}>
+                      <div className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]'} gap-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300`}>
                         {calCtesPlacas ? <span /> : null}
                         <span className="text-slate-600 dark:text-slate-300">Total</span>
                         <span className="text-slate-500 dark:text-slate-400">{calCtesLista.length} CT-es</span>
@@ -10369,6 +10777,7 @@ function CarregamentoArea({
                         <span />
                         <span />
                         <span />
+                        <span className="text-right font-mono">{Number(calCtesTotais.vlr_merc ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         <span className="text-right font-mono text-indigo-700 dark:text-indigo-300">{Number(calCtesTotais.vlr_frete ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         <span className="text-right font-mono">{Number(calCtesTotais.peso ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                         <span className="text-right font-mono">{Number(calCtesTotais.cubagem ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
@@ -11144,7 +11553,7 @@ export function Disponiveis() {
   const painelAtivo = pageVisible && location.pathname.includes('/dashboards/disponiveis');
 
   const shouldIgnoreDestinoRVE = (destinoRaw: string | null | undefined) => {
-    if (dominioUsuario !== 'RVE') return false;
+    if (dominioUsuario !== 'RVE' && dominioUsuario !== 'BNR') return false;
     const destino = (destinoRaw ?? '').trim().toUpperCase();
     if (!destino) return false;
     if (DESTINOS_IGNORADOS_RVE.has(destino)) return true;
@@ -13956,16 +14365,16 @@ export function Disponiveis() {
                         </div>
                       </div>
 
-                      {dominioUsuario === 'RVE' && (
+                      {(dominioUsuario === 'RVE' || dominioUsuario === 'BNR') && (
                         <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/30 p-4">
                           <div className="flex items-start gap-3">
                             <AlertCircle className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
                             <div className="min-w-0">
                               <p className="text-sm font-semibold text-indigo-900 dark:text-indigo-200">
-                                Regra de placa no domínio RVE (4 últimos caracteres)
+                                Regra de placa no domínio {dominioUsuario} (4 últimos caracteres)
                               </p>
                               <p className="text-xs text-indigo-800 dark:text-indigo-300 mt-1">
-                                No RVE, o sistema usa os 4 últimos caracteres da placa para relacionar veículo/capacidade e para agrupar importações do TMS.
+                                No {dominioUsuario}, o sistema usa os 4 últimos caracteres da placa para relacionar veículo/capacidade e para agrupar importações do TMS.
                               </p>
                               <div className="mt-3 grid gap-3 md:grid-cols-2">
                                 <div className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white/70 dark:bg-slate-900/40 p-3">
@@ -13981,7 +14390,7 @@ export function Disponiveis() {
                                   <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
                                     <li className="flex gap-2"><span className="text-indigo-600 dark:text-indigo-400 font-black">•</span><span>Mantenha os 4 últimos caracteres coerentes com o veículo real quando quiser “casar” com capacidades/placas do cadastro.</span></li>
                                     <li className="flex gap-2"><span className="text-indigo-600 dark:text-indigo-400 font-black">•</span><span>Carregamentos simulados não são alterados pela importação do TMS.</span></li>
-                                    <li className="flex gap-2"><span className="text-indigo-600 dark:text-indigo-400 font-black">•</span><span>Alguns destinos podem ser ignorados no RVE (ex.: SAL, DK4, TNE, DEV, e regras específicas SAO↔CAM).</span></li>
+                                    <li className="flex gap-2"><span className="text-indigo-600 dark:text-indigo-400 font-black">•</span><span>Alguns destinos podem ser ignorados no {dominioUsuario} (ex.: SAL, DK4, TNE, DEV, e regras específicas SAO↔CAM).</span></li>
                                   </ul>
                                 </div>
                               </div>
@@ -14148,7 +14557,7 @@ export function Disponiveis() {
                           <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
                             <li className="flex gap-2"><span className="text-indigo-600 dark:text-indigo-400 font-black">•</span><span>O progresso do card avança conforme os CT-es vão sendo lidos no TMS.</span></li>
                             <li className="flex gap-2"><span className="text-indigo-600 dark:text-indigo-400 font-black">•</span><span>O sistema atualiza silenciosamente as barras a cada 5 minutos.</span></li>
-                            <li className="flex gap-2"><span className="text-indigo-600 dark:text-indigo-400 font-black">•</span><span>A atualização só considera carregamentos que estão “iniciados” (placa aparece como carregando no TMS) e que batem com a placa do carregamento no Presto (no RVE, usa os 4 últimos caracteres).</span></li>
+                            <li className="flex gap-2"><span className="text-indigo-600 dark:text-indigo-400 font-black">•</span><span>A atualização só considera carregamentos que estão “iniciados” (placa aparece como carregando no TMS) e que batem com a placa do carregamento no Presto (no RVE/BNR, usa os 4 últimos caracteres).</span></li>
                           </ul>
                         </div>
                       </div>

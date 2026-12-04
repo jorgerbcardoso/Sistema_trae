@@ -77,6 +77,10 @@ $tblFreteDisp = "{$domain}_frete_disponivel";
 @pg_query($conn, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS conferente VARCHAR(80)");
 @pg_query($conn, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS ajudantes VARCHAR(120)");
 @pg_query($conn, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS doca VARCHAR(20)");
+@pg_query($conn, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+@pg_query($conn, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS data_impressao DATE");
+@pg_query($conn, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS hora_impressa TIME");
+@pg_query($conn, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS login_impressao VARCHAR(60)");
 
 $seqCar = 0;
 try {
@@ -114,11 +118,15 @@ $dadosCap = [
     'doca' => '',
     'veiculo_tipo' => '',
     'veiculo_cubagem' => '',
+    'tp_carregamento' => '',
+    'data_impressao' => null,
+    'hora_impressa' => null,
+    'login_impressao' => null,
 ];
 try {
     if ($seqCar > 0) {
         $resCap = sql(
-            "SELECT placa_definitiva, placa_carreta, cpf_motorista, ddd_motorista, fone_motorista, qtde_pallets, conferente, ajudantes, doca
+            "SELECT placa_definitiva, placa_carreta, cpf_motorista, ddd_motorista, fone_motorista, qtde_pallets, conferente, ajudantes, doca, tp_carregamento, data_impressao, hora_impressa, login_impressao
              FROM {$tblCap}
              WHERE unidade = $1 AND seq_carregamento = $2
              LIMIT 1",
@@ -136,9 +144,60 @@ try {
             $dadosCap['conferente'] = trim((string)($rc['conferente'] ?? ''));
             $dadosCap['ajudantes'] = trim((string)($rc['ajudantes'] ?? ''));
             $dadosCap['doca'] = trim((string)($rc['doca'] ?? ''));
+            $dadosCap['tp_carregamento'] = strtoupper(trim((string)($rc['tp_carregamento'] ?? '')));
+            $dadosCap['data_impressao'] = ($rc['data_impressao'] ?? null);
+            $dadosCap['hora_impressa'] = ($rc['hora_impressa'] ?? null);
+            $dadosCap['login_impressao'] = (isset($rc['login_impressao']) && trim((string)$rc['login_impressao']) !== '') ? trim((string)$rc['login_impressao']) : null;
         }
     }
 } catch (Exception $e) {
+}
+
+$tpOperacao = $dadosCap['tp_carregamento'] === 'T' ? 'TRANSFERÊNCIA' : ($dadosCap['tp_carregamento'] === 'E' ? 'ENTREGA' : '');
+if ($tpOperacao === '') {
+    try {
+        $resTp = sql(
+            "SELECT
+                CASE
+                    WHEN COALESCE(NULLIF(BTRIM(setores_entrega), ''), '') <> '' THEN 'E'
+                    WHEN COALESCE(NULLIF(BTRIM(destino), ''), '') = '' THEN 'E'
+                    WHEN UPPER(BTRIM(destino)) = UPPER($1) THEN 'E'
+                    ELSE 'T'
+                END AS tp
+             FROM {$tblCar}
+             WHERE unidade = $1
+               AND " . ($seqCar > 0 ? "seq_carregamento = $2" : "UPPER(placa_provisoria) = UPPER($2)") . "
+             ORDER BY (CASE WHEN COALESCE(setores_entrega, '') <> '' THEN 0 ELSE 1 END), data_inclusao DESC, hora_inclusao DESC
+             LIMIT 1",
+            [$unidade, ($seqCar > 0 ? $seqCar : $placa)],
+            $conn
+        );
+        if ($resTp && pg_num_rows($resTp) > 0) {
+            $rtp = pg_fetch_assoc($resTp);
+            $tpRaw = strtoupper(trim((string)($rtp['tp'] ?? '')));
+            $tpOperacao = $tpRaw === 'T' ? 'TRANSFERÊNCIA' : 'ENTREGA';
+        }
+    } catch (Exception $e) {
+    }
+}
+if ($tpOperacao === '') $tpOperacao = 'ENTREGA';
+
+if ($seqCar > 0) {
+    $loginImpressao = trim((string)($currentUser['username'] ?? $auth['user']['username'] ?? ''));
+    try {
+        sql(
+            "UPDATE {$tblCap}
+             SET
+                data_impressao = COALESCE(data_impressao, CURRENT_DATE),
+                hora_impressa = COALESCE(hora_impressa, CURRENT_TIME),
+                login_impressao = COALESCE(NULLIF(BTRIM(login_impressao), ''), $3)
+             WHERE unidade = $1
+               AND seq_carregamento = $2",
+            [$unidade, $seqCar, ($loginImpressao !== '' ? $loginImpressao : null)],
+            $conn
+        );
+    } catch (Exception $e) {
+    }
 }
 
 if ($dadosCap['cpf_motorista'] !== '' && $dadosCap['motorista_nome'] === '') {
@@ -503,7 +562,7 @@ $styleGrid = [
     ],
 ];
 
-$applyHeader = function($ws) use ($styleGrid, $styleDarkBar, $styleDarkBarRight, $styleLabel, $styleValue, $unidade, $unidNome, $destinosTxt, $seqCar, $darkBlue, $darkBlue2, $lightBlue, $inputBg, $gridBorder, $logoUrl) {
+$applyHeader = function($ws) use ($styleGrid, $styleDarkBar, $styleDarkBarRight, $styleLabel, $styleValue, $unidade, $unidNome, $destinosTxt, $seqCar, $tpOperacao, $darkBlue, $darkBlue2, $lightBlue, $inputBg, $gridBorder, $logoUrl) {
     $ws->getRowDimension(1)->setRowHeight(24);
     $ws->getRowDimension(2)->setRowHeight(18);
     $ws->getRowDimension(3)->setRowHeight(16);
@@ -543,7 +602,7 @@ $applyHeader = function($ws) use ($styleGrid, $styleDarkBar, $styleDarkBarRight,
     $ws->mergeCells('K6:L6');
     $ws->setCellValue('A6', date('d/m/Y'));
     $ws->setCellValue('D6', date('d/m/Y'));
-    $ws->setCellValue('G6', 'ENTREGA');
+    $ws->setCellValue('G6', $tpOperacao);
     $ws->setCellValue('I6', $unidade);
     $ws->setCellValue('J6', $seqCar > 0 ? $seqCar : '');
     $ws->setCellValue('K6', $destinosTxt !== '' ? $destinosTxt : trim($unidNome !== '' ? ($unidade . ' - ' . $unidNome) : $unidade));
@@ -646,7 +705,7 @@ $sheet->mergeCells('G6:H6');
 $sheet->mergeCells('K6:L6');
 $sheet->setCellValue('A6', date('d/m/Y'));
 $sheet->setCellValue('D6', date('d/m/Y'));
-$sheet->setCellValue('G6', 'ENTREGA');
+$sheet->setCellValue('G6', $tpOperacao);
 $sheet->setCellValue('I6', $unidade);
 $sheet->setCellValue('J6', $seqCar > 0 ? $seqCar : '');
 $sheet->setCellValue('K6', $destinosTxt !== '' ? $destinosTxt : trim($unidNome !== '' ? ($unidade . ' - ' . $unidNome) : $unidade));
