@@ -226,18 +226,14 @@ $sqlCarregamentos = "
         MAX(c.login_finalizacao)                AS login_finalizacao,
         MAX(cap.nro_linha)                      AS nro_linha,
         COALESCE(
-            (SELECT NULLIF(BTRIM(destino), '') FROM {$tabelaCarregamento}
-             WHERE unidade = \$1 AND seq_carregamento = c.seq_carregamento
-               AND NULLIF(BTRIM(destino), '') IS NOT NULL LIMIT 1),
+            MAX(NULLIF(BTRIM(c.destino), '')),
             MAX(NULLIF(BTRIM(cap.destino), ''))
         ) AS destino,
         COALESCE(
-            (SELECT NULLIF(BTRIM(unidades), '') FROM {$tabelaCarregamento}
-             WHERE unidade = \$1 AND seq_carregamento = c.seq_carregamento
-               AND NULLIF(BTRIM(unidades), '') IS NOT NULL LIMIT 1),
+            MAX(NULLIF(BTRIM(c.unidades), '')),
             MAX(NULLIF(BTRIM(cap.paradas), ''))
         ) AS paradas,
-        (SELECT setores_entrega FROM {$tabelaCarregamento} WHERE unidade = \$1 AND seq_carregamento = c.seq_carregamento AND setores_entrega IS NOT NULL AND setores_entrega <> '' LIMIT 1) AS setores_entrega,
+        MAX(NULLIF(BTRIM(c.setores_entrega), '')) AS setores_entrega,
         v.capacidade_ton,
         v.capacidade_m3,
         cap.cap_ton,
