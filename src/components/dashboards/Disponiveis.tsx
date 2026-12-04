@@ -6037,10 +6037,14 @@ function ModalDadosOrdemCarregamento({
                   <div className="text-xs font-extrabold text-amber-900 dark:text-amber-200">
                     Previsão Frota{calcTipoVeiculo ? ` - ${calcTipoVeiculo}` : ''}
                   </div>
-                  <div className="flex items-center justify-end gap-2 text-[10px] text-amber-900/70 dark:text-amber-200/70 font-mono whitespace-nowrap">
-                    <span>Ida: {fmtKm(calc.kmIda)} km</span>
-                    <span>Volta: {fmtKm(calc.kmVolta)} km</span>
-                    <span className="font-semibold">Total: {fmtKm(calc.kmTotal)} km</span>
+                  <div className="grid grid-cols-[auto_auto] gap-x-2 text-[10px] leading-3 text-amber-900/70 dark:text-amber-200/70 font-mono whitespace-nowrap">
+                    <span>Ida</span>
+                    <span className="text-right">{fmtKm(calc.kmIda)} km</span>
+                    <span>+ Volta</span>
+                    <span className="text-right">{fmtKm(calc.kmVolta)} km</span>
+                    <span className="col-span-2 my-0.5 border-t border-amber-300 dark:border-amber-800" />
+                    <span className="font-semibold">Total</span>
+                    <span className="text-right font-semibold">{fmtKm(calc.kmTotal)} km</span>
                   </div>
                 </div>
                 <div className="mt-2 text-lg font-extrabold text-amber-900 dark:text-amber-200 tabular-nums">
