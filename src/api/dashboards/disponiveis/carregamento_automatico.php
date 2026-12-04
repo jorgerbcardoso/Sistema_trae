@@ -50,6 +50,8 @@ $tabelaUnidade = "{$domain}_unidade";
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS simulado BOOLEAN DEFAULT FALSE");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS nro_linha INT");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS destino VARCHAR(30)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS paradas TEXT");
 
 $seqName = "{$domain}_seq_carregamento_seq";
 @pg_query($conn, "CREATE SEQUENCE IF NOT EXISTS {$seqName}");
@@ -229,14 +231,16 @@ if ($acao === 'adiar_linha') {
                 vlr_frete_carreteiro NUMERIC,
                 simulado         BOOLEAN DEFAULT FALSE,
                 nro_linha        INT,
+                destino          VARCHAR(30),
+                paradas          TEXT,
                 PRIMARY KEY (unidade, seq_carregamento)
             )
         ");
         $nroLinhaSql = ($nroLinha > 0) ? (string)$nroLinha : 'NULL';
         @pg_query($conn,
-            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, simulado, nro_linha, tp_carregamento)
-             VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placaAuto) . "', FALSE, {$nroLinhaSql}, 'T')
-             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, simulado = FALSE, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = 'T'"
+            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, simulado, nro_linha, tp_carregamento, destino, paradas)
+             VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placaAuto) . "', FALSE, {$nroLinhaSql}, 'T', '" . pg_escape_string($conn, $dest) . "', NULLIF('" . pg_escape_string($conn, $unidadesCsv) . "', ''))
+             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, simulado = FALSE, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = 'T', destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino), paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
         );
 
         $ins = sql(
@@ -1248,14 +1252,16 @@ if ($modoAutomatico) {
             vlr_frete_carreteiro NUMERIC,
             simulado         BOOLEAN DEFAULT FALSE,
             nro_linha        INT,
+            destino          VARCHAR(30),
+            paradas          TEXT,
             PRIMARY KEY (unidade, seq_carregamento)
         )
     ");
     $nroLinhaSql = ($nroLinha > 0) ? (string)$nroLinha : 'NULL';
     @pg_query($conn,
-        "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, simulado, nro_linha, tp_carregamento)
-         VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placaAuto) . "', TRUE, {$nroLinhaSql}, 'T')
-         ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, simulado = TRUE, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = 'T'"
+        "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, simulado, nro_linha, tp_carregamento, destino, paradas)
+         VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placaAuto) . "', TRUE, {$nroLinhaSql}, 'T', '" . pg_escape_string($conn, $dest) . "', NULLIF('" . pg_escape_string($conn, $paradasCsv) . "', ''))
+         ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, simulado = TRUE, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = 'T', destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino), paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
     );
 
     $inseridos = inserirCtes($conn, $tabela, $unidade, $placaAuto, $login, $dest, $paradasCsv, $ctesSelecionados, $nroLinha, $seqCarreg);
@@ -1387,13 +1393,15 @@ pg_query($conn, 'BEGIN');
         vlr_frete_carreteiro NUMERIC,
         simulado         BOOLEAN DEFAULT FALSE,
         nro_linha        INT,
+        destino          VARCHAR(30),
+        paradas          TEXT,
         PRIMARY KEY (unidade, seq_carregamento)
     )
 ");
 @pg_query($conn,
-    "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, simulado, nro_linha, tp_carregamento)
-     VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placaFinal) . "', TRUE, NULL, 'T')
-     ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, simulado = TRUE, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = 'T'"
+    "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, simulado, nro_linha, tp_carregamento, destino, paradas)
+     VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placaFinal) . "', TRUE, NULL, 'T', '" . pg_escape_string($conn, $unidadeDestino) . "', NULLIF('" . pg_escape_string($conn, $paradasCsv) . "', ''))
+     ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, simulado = TRUE, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = 'T', destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino), paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
 );
 
 $inseridos = inserirCtes($conn, $tabela, $unidade, $placaFinal, $login, $unidadeDestino, $paradasCsv, $ctesSelecionados, 0, $seqCarreg);

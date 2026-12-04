@@ -405,6 +405,23 @@ function carregar_ctes_db($conn, string $domain, array $pairs): array {
 
     $selDest = $colDest ? "UPPER(BTRIM(cte.sigla_dest))" : "''";
     $joinCidade = $colCidade ? "LEFT JOIN cidade cid_dest ON cte.seq_cidade_dest = cid_dest.seq_cidade" : "";
+    $joinCidParam = "";
+    if (
+        $colDest
+        && in_array(strtoupper($domain), ['RVE', 'BNR'], true)
+        && pg_cte_col_exists($conn, $tblCte, 'seq_cidade_entr')
+        && pg_table_exists($conn, "{$domain}_cid_param")
+        && pg_cte_col_exists($conn, "{$domain}_cid_param", 'seq_cidade')
+        && pg_cte_col_exists($conn, "{$domain}_cid_param", 'unidade')
+    ) {
+        $selDest = "CASE
+            WHEN UPPER(BTRIM(cte.sigla_dest)) = 'FEC'
+             AND COALESCE(cidp.unidade, '') <> ''
+            THEN UPPER(BTRIM(cidp.unidade))
+            ELSE UPPER(BTRIM(cte.sigla_dest))
+        END";
+        $joinCidParam = "LEFT JOIN {$domain}_cid_param cidp ON cidp.seq_cidade = cte.seq_cidade_entr";
+    }
     $selCidade = $colCidade ? "COALESCE(cid_dest.nome, '')" : "''";
     $selRemet = $colEmit ? "COALESCE(cte.nome_emit, '')" : "''";
     $selDestinatario = $colDestinat ? "COALESCE(cte.nome_dest, '')" : "''";
@@ -455,6 +472,7 @@ function carregar_ctes_db($conn, string $domain, array $pairs): array {
                AND regexp_replace(upper(cte.ser_cte::text), '[^A-Z0-9]', '', 'g') = '999'
              )
             {$joinCidade}
+            {$joinCidParam}
         ";
         $resC = @pg_query_params($conn, $q, $params);
         if ($resC) {
@@ -469,6 +487,11 @@ function carregar_ctes_db($conn, string $domain, array $pairs): array {
 
 function restore_zerado($conn, string $domain, string $unidade, string $login, array $car, array $manifestos, DateTime $dtSaida, ?DateTime $dtInclusao = null): array {
     $tabela = "{$domain}_carregamento";
+    $tabelaCap = "{$domain}_carregamento_capacidade";
+    @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS destino VARCHAR(30)");
+    @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS paradas TEXT");
+    @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS nro_linha INT");
+    @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
     $seqCarreg = (int)($car['seq_carregamento'] ?? 0);
     $placa = strtoupper(trim((string)($car['placa'] ?? $car['placa_provisoria'] ?? '')));
     if ($seqCarreg <= 0 || $placa === '') return ['success' => false, 'added' => 0, 'message' => 'Carregamento inválido.'];
@@ -530,8 +553,82 @@ function restore_zerado($conn, string $domain, string $unidade, string $login, a
     $dataIncSql = "'" . pg_escape_string($conn, $dtInc->format('Y-m-d')) . "'::date";
     $horaIncSql = "'" . pg_escape_string($conn, $dtInc->format('H:i:s')) . "'::time";
 
-    $destinoCarreg = (string)($car['destino'] ?? '');
-    $unidadesCarreg = (string)($car['unidades'] ?? '');
+    $destinoCarreg = strtoupper(trim((string)($car['destino'] ?? '')));
+    $unidadesCarreg = strtoupper(trim((string)($car['unidades'] ?? '')));
+    $destinosCte = [];
+    $frequenciaDestinos = [];
+    foreach ($cteAll as $rowC) {
+        $dest = strtoupper(trim((string)($rowC['destino_cte'] ?? '')));
+        if (!preg_match('/^[A-Z0-9]{2,5}$/', $dest)) continue;
+        $frequenciaDestinos[$dest] = ($frequenciaDestinos[$dest] ?? 0) + 1;
+        if (!in_array($dest, $destinosCte, true)) $destinosCte[] = $dest;
+    }
+    $linhaCarreg = null;
+    if (count($destinosCte) > 0 && pg_table_exists($conn, "{$domain}_linha")) {
+        $resLinhas = @pg_query_params(
+            $conn,
+            "SELECT nro_linha, UPPER(BTRIM(sigla_dest)) AS sigla_dest, COALESCE(unidades, '') AS unidades
+             FROM {$domain}_linha
+             WHERE UPPER(sigla_emit) = UPPER($1)
+             ORDER BY nro_linha",
+            [$unidade]
+        );
+        $melhorPontuacao = null;
+        while ($resLinhas && ($linha = pg_fetch_assoc($resLinhas))) {
+            $destLinha = strtoupper(trim((string)($linha['sigla_dest'] ?? '')));
+            $nroLinha = (int)($linha['nro_linha'] ?? 0);
+            if ($destLinha === '' || $nroLinha <= 0) continue;
+            $rota = array_values(array_filter(array_map('trim', preg_split('/[,\s;]+/', strtoupper((string)($linha['unidades'] ?? ''))) ?: [])));
+            $rota[] = $destLinha;
+            $indices = [];
+            foreach ($rota as $i => $unidadeRota) $indices[$unidadeRota] = $i;
+            $penalidadeOrdem = 0;
+            $ultimoIndice = -1;
+            $faltantes = 0;
+            foreach ($destinosCte as $destinoCte) {
+                if (!isset($indices[$destinoCte])) {
+                    $faltantes++;
+                    continue;
+                }
+                $indice = (int)$indices[$destinoCte];
+                if ($indice < $ultimoIndice) $penalidadeOrdem++;
+                $ultimoIndice = $indice;
+            }
+            if ($faltantes > 0) continue;
+            $pontuacao = ($penalidadeOrdem * 100) + (max(0, count($rota) - count($destinosCte)) * 10);
+            if ($melhorPontuacao === null || $pontuacao < $melhorPontuacao) {
+                $melhorPontuacao = $pontuacao;
+                $linhaCarreg = [
+                    'nro_linha' => $nroLinha,
+                    'destino' => $destLinha,
+                    'paradas' => implode(',', array_values(array_filter($rota, static function($u) use ($destLinha) {
+                        return $u !== $destLinha;
+                    }))),
+                ];
+            }
+        }
+    }
+    if ($destinoCarreg === '' && $linhaCarreg !== null) {
+        $destinoCarreg = $linhaCarreg['destino'];
+        $unidadesCarreg = $linhaCarreg['paradas'];
+    }
+    if ($destinoCarreg === '' && count($frequenciaDestinos) > 0) {
+        uksort($frequenciaDestinos, function($a, $b) use ($frequenciaDestinos) {
+            $byCount = $frequenciaDestinos[$b] <=> $frequenciaDestinos[$a];
+            return $byCount !== 0 ? $byCount : strcmp($a, $b);
+        });
+        $destinoCarreg = (string)array_key_first($frequenciaDestinos);
+    }
+    if ($unidadesCarreg === '' && $linhaCarreg !== null) {
+        $unidadesCarreg = (string)$linhaCarreg['paradas'];
+    }
+    if ($unidadesCarreg === '' && count($destinosCte) > 1) {
+        $unidadesDerivadas = array_values(array_filter($destinosCte, function($dest) use ($destinoCarreg) {
+            return $dest !== $destinoCarreg;
+        }));
+        sort($unidadesDerivadas);
+        $unidadesCarreg = implode(',', $unidadesDerivadas);
+    }
     $setoresEntregaCarreg = (string)($car['setores_entrega'] ?? '');
     $origemCriacao = strtoupper(trim((string)($car['origem_criacao'] ?? '')));
     if ($origemCriacao === '') $origemCriacao = 'SSW';
@@ -612,6 +709,36 @@ function restore_zerado($conn, string $domain, string $unidade, string $login, a
         return ['success' => false, 'added' => 0, 'message' => 'Falha ao inserir CT-es no carregamento.'];
     }
 
+    if ($destinoCarreg !== '' || $unidadesCarreg !== '') {
+        $paramsDestino = [$unidade, $seqCarreg, $destinoCarreg, $unidadesCarreg];
+        @pg_query_params(
+            $conn,
+            "UPDATE {$tabela}
+             SET destino = COALESCE(NULLIF(BTRIM(destino), ''), NULLIF(\$3, '')),
+                 unidades = COALESCE(NULLIF(BTRIM(unidades), ''), NULLIF(\$4, ''))
+             WHERE unidade = \$1 AND seq_carregamento = \$2",
+            $paramsDestino
+        );
+
+        if (pg_table_exists($conn, $tabelaCap)) {
+            $tpCarregamento = trim((string)($car['tp_carregamento'] ?? ''));
+            if ($tpCarregamento !== 'E' && $tpCarregamento !== 'T') {
+                $tpCarregamento = ($setoresEntregaCarreg !== '' || $destinoCarreg === '' || $destinoCarreg === $unidade) ? 'E' : 'T';
+            }
+            $nroLinha = (int)($linhaCarreg['nro_linha'] ?? 0);
+            @pg_query_params(
+                $conn,
+                "UPDATE {$tabelaCap}
+                 SET destino = COALESCE(NULLIF(BTRIM(destino), ''), NULLIF(\$3, '')),
+                     paradas = COALESCE(NULLIF(BTRIM(paradas), ''), NULLIF(\$4, '')),
+                     nro_linha = COALESCE(NULLIF(nro_linha, 0), NULLIF(\$5, 0)),
+                     tp_carregamento = COALESCE(NULLIF(BTRIM(tp_carregamento), ''), NULLIF(\$6, ''))
+                 WHERE unidade = \$1 AND seq_carregamento = \$2",
+                [$unidade, $seqCarreg, $destinoCarreg, $unidadesCarreg, $nroLinha, $tpCarregamento]
+            );
+        }
+    }
+
     return ['success' => true, 'added' => $added, 'debug' => ['manifestos_ok' => $manifestosOk]];
 }
 
@@ -658,6 +785,8 @@ function criar_carregamento_de_manifestos(
     @pg_query($conn, "ALTER TABLE {$tabela} ADD COLUMN IF NOT EXISTS login_finalizacao VARCHAR(60)");
     @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS simulado BOOLEAN DEFAULT FALSE");
     @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+    @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS destino VARCHAR(30)");
+    @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS paradas TEXT");
 
     $seqCarreg = proximo_seq_carregamento($conn, $domain);
     if ($seqCarreg <= 0) {

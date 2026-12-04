@@ -484,6 +484,8 @@ while ($rowD = pg_fetch_assoc($resDomains)) {
     @pg_query($g_sql, "ALTER TABLE {$tblCar} ADD COLUMN IF NOT EXISTS login_finalizacao VARCHAR(60)");
     @pg_query($g_sql, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS simulado BOOLEAN DEFAULT FALSE");
     @pg_query($g_sql, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+    @pg_query($g_sql, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS destino VARCHAR(30)");
+    @pg_query($g_sql, "ALTER TABLE {$tblCap} ADD COLUMN IF NOT EXISTS paradas TEXT");
 
     // Autentica no SSW para o domínio.
     try {
@@ -776,13 +778,15 @@ while ($rowD = pg_fetch_assoc($resDomains)) {
 
                 // Cria/atualiza o cabeçalho (capacidade).
                 @pg_query($g_sql,
-                    "INSERT INTO {$tblCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, simulado, tp_carregamento)
-                     VALUES ('{$unidadeEsc}', {$seqCarreg}, '{$placaProvEsc}', {$nroLinhaCarEsc}, FALSE, 'T')
+                    "INSERT INTO {$tblCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, simulado, tp_carregamento, destino, paradas)
+                     VALUES ('{$unidadeEsc}', {$seqCarreg}, '{$placaProvEsc}', {$nroLinhaCarEsc}, FALSE, 'T', {$destinoCarEsc}, {$unidadesCarEsc})
                      ON CONFLICT (unidade, seq_carregamento) DO UPDATE
                         SET placa_provisoria = EXCLUDED.placa_provisoria,
                             nro_linha = COALESCE(EXCLUDED.nro_linha, {$tblCap}.nro_linha),
                             simulado = FALSE,
-                            tp_carregamento = COALESCE({$tblCap}.tp_carregamento, 'T')"
+                            tp_carregamento = COALESCE({$tblCap}.tp_carregamento, 'T'),
+                            destino = COALESCE(NULLIF(BTRIM({$tblCap}.destino), ''), EXCLUDED.destino),
+                            paradas = COALESCE(NULLIF(BTRIM({$tblCap}.paradas), ''), EXCLUDED.paradas)"
                 );
 
                 // Atualiza o cabeçalho das linhas do carregamento.

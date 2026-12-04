@@ -63,6 +63,8 @@ $tabelaUnidade      = "{$domain}_unidade";
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS doca VARCHAR(20)");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS custo_entrega NUMERIC");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS destino VARCHAR(30)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS paradas TEXT");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS data_impressao DATE");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS hora_impressa TIME");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS login_impressao VARCHAR(60)");
@@ -103,6 +105,44 @@ $cteCol = function(string $col) use ($conn, $tblCte, &$cteCols): bool {
         }
     }
     return isset($cteCols[strtolower($col)]);
+};
+$carCols = null;
+$carCol = function(string $col) use ($conn, $tabelaCarregamento, &$carCols): bool {
+    if ($carCols === null) {
+        $carCols = [];
+        try {
+            $resCols = sql(
+                "SELECT column_name
+                 FROM information_schema.columns
+                 WHERE table_schema = 'public'
+                   AND lower(table_name) = lower(\$1)",
+                [$tabelaCarregamento],
+                $conn
+            );
+            while ($resCols && ($r = pg_fetch_assoc($resCols))) {
+                $name = strtolower(trim((string)($r['column_name'] ?? '')));
+                if ($name !== '') $carCols[$name] = true;
+            }
+        } catch (Exception $e) {
+            $carCols = [];
+        }
+    }
+    return isset($carCols[strtolower($col)]);
+};
+$tableExists = function(string $table) use ($conn): bool {
+    try {
+        $resTable = sql(
+            "SELECT 1
+             FROM information_schema.tables
+             WHERE table_schema = 'public' AND lower(table_name) = lower(\$1)
+             LIMIT 1",
+            [$table],
+            $conn
+        );
+        return $resTable && pg_num_rows($resTable) > 0;
+    } catch (Exception $e) {
+        return false;
+    }
 };
 
 $hasSeqCte = $cteCol('seq_cte');
@@ -185,8 +225,18 @@ $sqlCarregamentos = "
         MAX(c.hora_finalizacao)                 AS hora_finalizacao,
         MAX(c.login_finalizacao)                AS login_finalizacao,
         MAX(cap.nro_linha)                      AS nro_linha,
-        (SELECT destino  FROM {$tabelaCarregamento} WHERE unidade = \$1 AND seq_carregamento = c.seq_carregamento AND destino  IS NOT NULL AND destino  <> '' LIMIT 1) AS destino,
-        (SELECT unidades FROM {$tabelaCarregamento} WHERE unidade = \$1 AND seq_carregamento = c.seq_carregamento AND unidades IS NOT NULL AND unidades <> '' LIMIT 1) AS paradas,
+        COALESCE(
+            (SELECT NULLIF(BTRIM(destino), '') FROM {$tabelaCarregamento}
+             WHERE unidade = \$1 AND seq_carregamento = c.seq_carregamento
+               AND NULLIF(BTRIM(destino), '') IS NOT NULL LIMIT 1),
+            MAX(NULLIF(BTRIM(cap.destino), ''))
+        ) AS destino,
+        COALESCE(
+            (SELECT NULLIF(BTRIM(unidades), '') FROM {$tabelaCarregamento}
+             WHERE unidade = \$1 AND seq_carregamento = c.seq_carregamento
+               AND NULLIF(BTRIM(unidades), '') IS NOT NULL LIMIT 1),
+            MAX(NULLIF(BTRIM(cap.paradas), ''))
+        ) AS paradas,
         (SELECT setores_entrega FROM {$tabelaCarregamento} WHERE unidade = \$1 AND seq_carregamento = c.seq_carregamento AND setores_entrega IS NOT NULL AND setores_entrega <> '' LIMIT 1) AS setores_entrega,
         v.capacidade_ton,
         v.capacidade_m3,
@@ -679,6 +729,114 @@ if ($modo === 'calendario') {
         }
     }
 
+    $hasLoadSector = $carCol('setor_cte');
+    $hasLoadDestination = $carCol('destino_cte');
+    $hasLoadNumber = $carCol('nro_cte');
+    $hasLoadSeries = $carCol('ser_cte');
+    $hasActualDestination = $cteCol('sigla_dest') && $cteCol('ser_cte') && $cteCol('nro_cte')
+        && $hasLoadNumber && $hasLoadSeries;
+    $actualDestinationSelect = $hasActualDestination
+        ? "NULLIF(UPPER(BTRIM(actual.sigla_dest)), '')"
+        : "NULL::text";
+    $actualDestinationJoin = '';
+    if ($hasActualDestination) {
+        $actualCidadeJoin = '';
+        if (
+            in_array(strtoupper($domain), ['RVE', 'BNR'], true)
+            && $cteCol('seq_cidade_entr')
+            && $tableExists("{$domain}_cid_param")
+        ) {
+            $actualDestinationSelect = "CASE
+                WHEN UPPER(BTRIM(COALESCE(actual.sigla_dest, ''))) = 'FEC'
+                 AND COALESCE(cidp.unidade, '') <> ''
+                THEN UPPER(BTRIM(cidp.unidade))
+                ELSE NULLIF(UPPER(BTRIM(actual.sigla_dest)), '')
+            END";
+            $actualCidadeJoin = "LEFT JOIN {$domain}_cid_param cidp ON cidp.seq_cidade = actual.seq_cidade_entr";
+        }
+        $actualCidadeSelect = ($actualCidadeJoin !== '') ? ', cte.seq_cidade_entr' : '';
+        $actualDestinationJoin = "
+            LEFT JOIN LATERAL (
+                SELECT UPPER(BTRIM(cte.sigla_dest::text)) AS sigla_dest{$actualCidadeSelect}
+                FROM {$tblCte} cte
+                WHERE regexp_replace(UPPER(BTRIM(cte.ser_cte::text)), '[^A-Z0-9]', '', 'g')
+                        = regexp_replace(UPPER(BTRIM(c.ser_cte::text)), '[^A-Z0-9]', '', 'g')
+                  AND CAST(NULLIF(regexp_replace(cte.nro_cte::text, '[^0-9]', '', 'g'), '') AS BIGINT)
+                        = CAST(NULLIF(regexp_replace(c.nro_cte::text, '[^0-9]', '', 'g'), '') AS BIGINT)
+                LIMIT 1
+            ) actual ON TRUE
+            {$actualCidadeJoin}
+        ";
+    }
+    $loadDestinationParts = [];
+    if ($hasLoadDestination) {
+        $loadDestinationSelect = "NULLIF(UPPER(BTRIM(c.destino_cte::text)), '')";
+        if ($actualCidadeJoin !== '') {
+            $loadDestinationSelect = "CASE
+                WHEN UPPER(BTRIM(COALESCE(c.destino_cte::text, ''))) = 'FEC'
+                 AND COALESCE(cidp.unidade, '') <> ''
+                THEN UPPER(BTRIM(cidp.unidade))
+                ELSE NULLIF(UPPER(BTRIM(c.destino_cte::text)), '')
+            END";
+        }
+        $loadDestinationParts[] = $loadDestinationSelect;
+    }
+    $loadDestinationParts[] = $actualDestinationSelect;
+    if ($hasLoadSector) $loadDestinationParts[] = "NULLIF(UPPER(BTRIM(c.setor_cte::text)), '')";
+    $liveDestinationExpr = 'COALESCE(' . implode(', ', $loadDestinationParts) . ')';
+    $liveDestinationsBySeq = [];
+    $sqlLiveDestinations = "
+        SELECT c.seq_carregamento, {$liveDestinationExpr} AS destino
+        FROM {$tabelaCarregamento} c
+        {$actualDestinationJoin}
+        WHERE c.unidade = \$1
+          AND c.seq_carregamento IS NOT NULL
+          AND c.nro_cte::text ~ '^[0-9]+$'
+          AND (c.nro_cte::text)::BIGINT > 0
+          {$filtroSerieRve}
+          " . ($hasLoadNumber && $hasLoadSeries ? '' : 'AND FALSE') . "
+        ORDER BY c.seq_carregamento, c.data_inclusao, c.hora_inclusao, c.nro_cte
+    ";
+    try {
+        $resLiveDestinations = sql($sqlLiveDestinations, [$unidade], $conn);
+        while ($resLiveDestinations && ($rowDestination = pg_fetch_assoc($resLiveDestinations))) {
+            $seq = (int)($rowDestination['seq_carregamento'] ?? 0);
+            $destination = strtoupper(trim((string)($rowDestination['destino'] ?? '')));
+            if ($seq <= 0 || !preg_match('/^[A-Z0-9]{2,5}$/', $destination)) continue;
+            if (!isset($liveDestinationsBySeq[$seq])) $liveDestinationsBySeq[$seq] = [];
+            if (!in_array($destination, $liveDestinationsBySeq[$seq], true)) {
+                $liveDestinationsBySeq[$seq][] = $destination;
+            }
+        }
+    } catch (Exception $e) {
+        $liveDestinationsBySeq = [];
+    }
+    foreach ($carregamentos as &$carregamento) {
+        $seq = (int)($carregamento['seq_carregamento'] ?? 0);
+        $destinations = $liveDestinationsBySeq[$seq] ?? [];
+        if (count($destinations) > 0) {
+            $carregamento['destinos_card'] = implode(', ', $destinations);
+            if (trim((string)($carregamento['destino'] ?? '')) === '') {
+                $carregamento['destino'] = $destinations[count($destinations) - 1];
+            }
+        } else {
+            $savedRoute = [];
+            foreach ([
+                (string)($carregamento['paradas'] ?? ''),
+                (string)($carregamento['destino'] ?? ''),
+            ] as $routeValue) {
+                foreach (preg_split('/[,\s;]+/', strtoupper(trim($routeValue))) ?: [] as $unit) {
+                    $unit = trim((string)$unit);
+                    if ($unit !== '' && preg_match('/^[A-Z0-9]{2,5}$/', $unit) && !in_array($unit, $savedRoute, true)) {
+                        $savedRoute[] = $unit;
+                    }
+                }
+            }
+            if (count($savedRoute) > 0) $carregamento['destinos_card'] = implode(', ', $savedRoute);
+        }
+    }
+    unset($carregamento);
+
     respondJson(['success' => true, 'carregamentos' => $carregamentos]);
 }
 
@@ -783,6 +941,14 @@ $selCustoDespDiv = $cteCol('custo_desp_div') ? "COALESCE(cte.custo_desp_div::tex
 $selCustoTransfReal = $cteCol('custo_transferencia_real') ? "COALESCE(cte.custo_transferencia_real::text, '')" : "''";
 if (in_array(strtoupper($domain), ['RVE', 'BNR'], true)) {
     $tblCidParam = "{$domain}_cid_param";
+    if ($hasSiglaDestEntrega && $hasSeqCidadeEntregaEntr) {
+        $selUnidadeEntrega = "CASE
+            WHEN UPPER(BTRIM(COALESCE(cte.sigla_dest, ''))) = 'FEC'
+             AND COALESCE(cidp.unidade, '') <> ''
+            THEN UPPER(BTRIM(cidp.unidade))
+            ELSE UPPER(BTRIM(COALESCE(cte.sigla_dest, '')))
+        END";
+    }
     $joinCteDest = "
         {$joinCteMatch}
         {$joinOcorExtra}
@@ -954,7 +1120,19 @@ $recalcDestinosCardFromCtes = function(array &$c) {
 
     if (count($ctes) > 0) {
         foreach ($ctes as $cte) {
-            $d = strtoupper(trim((string)($cte['destino_cte_painel'] ?? $cte['destino_cte'] ?? '')));
+            $d = '';
+            foreach ([
+                $cte['destino_cte_painel'] ?? '',
+                $cte['destino_cte'] ?? '',
+                $cte['unidadeEntrega'] ?? '',
+                $cte['setor'] ?? '',
+            ] as $candidate) {
+                $candidate = strtoupper(trim((string)$candidate));
+                if ($candidate !== '') {
+                    $d = $candidate;
+                    break;
+                }
+            }
             if ($d === '' || !preg_match('/^[A-Z0-9]{2,5}$/', $d)) continue;
             if (isset($seen[$d])) continue;
             $seen[$d] = true;

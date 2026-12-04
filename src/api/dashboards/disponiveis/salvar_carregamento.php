@@ -60,6 +60,8 @@ $conn = connect();
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS ajudantes VARCHAR(120)");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS doca VARCHAR(20)");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS destino VARCHAR(30)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS paradas TEXT");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS data_impressao DATE");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS hora_impressa TIME");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS login_impressao VARCHAR(60)");
@@ -475,9 +477,12 @@ function _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqN
                 );
                 $tpCarregAtualiza = (trim($destinoCarreg) === '') ? 'E' : 'T';
                 @pg_query($conn,
-                    "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento)
-                     VALUES ('{$unidadeEsc}', {$seqCarreg}, '{$placaEsc}', NULL, '{$tpCarregAtualiza}')
-                     ON CONFLICT (unidade, seq_carregamento) DO NOTHING"
+                    "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento, destino, paradas)
+                     VALUES ('{$unidadeEsc}', {$seqCarreg}, '{$placaEsc}', NULL, '{$tpCarregAtualiza}', NULLIF('" . pg_escape_string($conn, (string)$destinoCarreg) . "', ''), NULLIF('" . pg_escape_string($conn, (string)$unidadesCarreg) . "', ''))
+                     ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET
+                        destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino),
+                        paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas),
+                        tp_carregamento = COALESCE(NULLIF(BTRIM({$tabelaCap}.tp_carregamento), ''), EXCLUDED.tp_carregamento)"
                 );
             }
         }
@@ -783,14 +788,22 @@ if ($acao === 'criar') {
             vlr_frete_carreteiro NUMERIC,
             simulado         BOOLEAN DEFAULT FALSE,
             nro_linha        INT,
+            destino          VARCHAR(30),
+            paradas          TEXT,
             PRIMARY KEY (unidade, seq_carregamento)
         )
     ");
     $tpCarreg = ($destino === '' || $destino === $unidade) ? 'E' : 'T';
     @pg_query($conn,
-        "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, simulado, nro_linha, tp_carregamento)
-         VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placa) . "', TRUE, NULL, '{$tpCarreg}')
-         ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, simulado = TRUE, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = '{$tpCarreg}'"
+        "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, simulado, nro_linha, tp_carregamento, destino, paradas)
+         VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placa) . "', TRUE, NULL, '{$tpCarreg}', {$destinoSql}, {$unidadesSql})
+         ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET
+            placa_provisoria = EXCLUDED.placa_provisoria,
+            simulado = TRUE,
+            nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha),
+            tp_carregamento = '{$tpCarreg}',
+            destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino),
+            paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
     );
 
     pg_query($conn, 'COMMIT');
@@ -1022,17 +1035,27 @@ if ($acao === 'adicionar_ctes') {
                AND data_finalizacao IS NULL"
         );
         @pg_query($conn,
-            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento)
-             VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placa) . "', NULL, '{$tpCarregCarreg}')
-             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento)"
+            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento, destino, paradas)
+             VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placa) . "', NULL, '{$tpCarregCarreg}', NULLIF('" . pg_escape_string($conn, (string)$destinoCarreg) . "', ''), NULLIF('" . pg_escape_string($conn, (string)$unidadesCarreg) . "', ''))
+             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET
+                placa_provisoria = EXCLUDED.placa_provisoria,
+                nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha),
+                tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento),
+                destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino),
+                paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
         );
     }
 
     if ($seqCarreg > 0 && $placa !== '') {
         @pg_query($conn,
-            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento)
-             VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placa) . "', NULL, '{$tpCarregCarreg}')
-             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento)"
+            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento, destino, paradas)
+             VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placa) . "', NULL, '{$tpCarregCarreg}', NULLIF('" . pg_escape_string($conn, (string)$destinoCarreg) . "', ''), NULLIF('" . pg_escape_string($conn, (string)$unidadesCarreg) . "', ''))
+             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET
+                placa_provisoria = EXCLUDED.placa_provisoria,
+                nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha),
+                tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento),
+                destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino),
+                paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
         );
     }
 
@@ -1748,6 +1771,8 @@ if ($acao === 'atualizar_capacidade') {
     $capTonSql = $capTon !== null ? $capTon : 'NULL';
     $capM3Sql  = $capM3  !== null ? $capM3  : 'NULL';
     $vlrTerSql = $vlrFreteCarreteiro !== null ? $vlrFreteCarreteiro : 'NULL';
+    $destinoCapSql = $destinoLinha !== '' ? ("'" . pg_escape_string($conn, $destinoLinha) . "'") : 'NULL';
+    $paradasCapSql = $paradasLinha !== '' ? ("'" . pg_escape_string($conn, $paradasLinha) . "'") : 'NULL';
 
     if ($seqCarreg <= 0) {
         $resSeq = @pg_query($conn,
@@ -1785,15 +1810,25 @@ if ($acao === 'atualizar_capacidade') {
             vlr_frete_carreteiro NUMERIC,
             simulado         BOOLEAN DEFAULT FALSE,
             nro_linha        INT,
+            destino          VARCHAR(30),
+            paradas          TEXT,
             PRIMARY KEY (unidade, seq_carregamento)
         )
     ");
 
     $tpCarreg = resolverTpCarregamento($conn, $tabela, $tabelaCap, $unidade, $seqCarreg, $destinoLinha);
     pg_query($conn,
-        "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, cap_ton, cap_m3, vlr_frete_carreteiro, nro_linha, tp_carregamento)
-         VALUES ('" . pg_escape_string($conn, $unidade) . "', " . ((int)$seqCarreg) . ", '" . pg_escape_string($conn, $placa) . "', {$capTonSql}, {$capM3Sql}, {$vlrTerSql}, {$nroLinhaSql}, '{$tpCarreg}')
-         ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, cap_ton = EXCLUDED.cap_ton, cap_m3 = EXCLUDED.cap_m3, vlr_frete_carreteiro = EXCLUDED.vlr_frete_carreteiro, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento)"
+        "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, cap_ton, cap_m3, vlr_frete_carreteiro, nro_linha, tp_carregamento, destino, paradas)
+         VALUES ('" . pg_escape_string($conn, $unidade) . "', " . ((int)$seqCarreg) . ", '" . pg_escape_string($conn, $placa) . "', {$capTonSql}, {$capM3Sql}, {$vlrTerSql}, {$nroLinhaSql}, '{$tpCarreg}', {$destinoCapSql}, {$paradasCapSql})
+         ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET
+            placa_provisoria = EXCLUDED.placa_provisoria,
+            cap_ton = EXCLUDED.cap_ton,
+            cap_m3 = EXCLUDED.cap_m3,
+            vlr_frete_carreteiro = EXCLUDED.vlr_frete_carreteiro,
+            nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha),
+            tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento),
+            destino = COALESCE(NULLIF(BTRIM(EXCLUDED.destino), ''), {$tabelaCap}.destino),
+            paradas = COALESCE(NULLIF(BTRIM(EXCLUDED.paradas), ''), {$tabelaCap}.paradas)"
     );
 
     $placaNorm = strtoupper(trim($placa));
@@ -2231,9 +2266,14 @@ if ($acao === 'verificar_saidas_ssw') {
                         );
                         $tpCarregAuto = resolverTpCarregamento($conn, $tabela, $tabelaCap, $unidade, $seqCarreg, $destinoCarreg);
                         @pg_query($conn,
-                            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento)
-                             VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placa) . "', NULL, '{$tpCarregAuto}')
-                             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento)"
+                            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento, destino, paradas)
+                             VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placa) . "', NULL, '{$tpCarregAuto}', NULLIF('" . pg_escape_string($conn, (string)$destinoCarreg) . "', ''), NULLIF('" . pg_escape_string($conn, (string)$unidadesCarreg) . "', ''))
+                             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET
+                                placa_provisoria = EXCLUDED.placa_provisoria,
+                                nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha),
+                                tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento),
+                                destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino),
+                                paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
                         );
                     }
                 }
@@ -2869,9 +2909,14 @@ if ($acao === 'atualizar_ctes_ssw') {
                     );
                     $tpCarregReq = resolverTpCarregamento($conn, $tabela, $tabelaCap, $unidade, $seqCarreg, $destinoCarreg);
                     @pg_query($conn,
-                        "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento)
-                         VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placaReq) . "', NULL, '{$tpCarregReq}')
-                         ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento)"
+                        "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento, destino, paradas)
+                         VALUES ('" . pg_escape_string($conn, $unidade) . "', {$seqCarreg}, '" . pg_escape_string($conn, $placaReq) . "', NULL, '{$tpCarregReq}', NULLIF('" . pg_escape_string($conn, (string)$destinoCarreg) . "', ''), NULLIF('" . pg_escape_string($conn, (string)$unidadesCarreg) . "', ''))
+                         ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET
+                            placa_provisoria = EXCLUDED.placa_provisoria,
+                            nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha),
+                            tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, EXCLUDED.tp_carregamento),
+                            destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino),
+                            paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
                     );
                 }
             }
@@ -4008,6 +4053,14 @@ if ($acao === 'separar_transferencia_destinos') {
                 $conn
             );
             if ($updBaseCtes === false) throw new Exception('Erro ao atualizar CT-es do carregamento.');
+            $updCapBase = sql(
+                "UPDATE {$tabelaCap}
+                 SET destino = \$1, paradas = ''
+                 WHERE unidade = \$2 AND seq_carregamento = \$3",
+                [$destinoBase, $unidade, $seqBase],
+                $conn
+            );
+            if ($updCapBase === false) throw new Exception('Erro ao atualizar destino da capacidade.');
 
             for ($i = 1; $i < count($destinos); $i++) {
                 $destino = $destinos[$i];
@@ -4065,6 +4118,14 @@ if ($acao === 'separar_transferencia_destinos') {
                     );
                     if ($insCap === false) throw new Exception('Erro ao criar dados do veículo.');
                 }
+                $updCapDestino = sql(
+                    "UPDATE {$tabelaCap}
+                     SET destino = \$1, paradas = ''
+                     WHERE unidade = \$2 AND seq_carregamento = \$3",
+                    [$destino, $unidade, $seqNew],
+                    $conn
+                );
+                if ($updCapDestino === false) throw new Exception('Erro ao atualizar destino da capacidade.');
 
                 $updCtes = sql(
                     "UPDATE {$tabela}
@@ -4294,6 +4355,7 @@ if ($acao === 'desconectar_carregamento') {
                 [$chaveBase, $unidade, $seqBase, $chaveBase],
                 $conn
             );
+            $destinoCapBase = '';
         } else {
             $updHeader = sql(
                 "UPDATE {$tabela}
@@ -4316,7 +4378,16 @@ if ($acao === 'desconectar_carregamento') {
                 [$chaveBase, $unidade, $seqBase, $chaveBase],
                 $conn
             );
+            $destinoCapBase = $chaveBase;
         }
+        $updCapBase = sql(
+            "UPDATE {$tabelaCap}
+             SET destino = NULLIF(\$1, ''), paradas = ''
+             WHERE unidade = \$2 AND seq_carregamento = \$3",
+            [$destinoCapBase, $unidade, $seqBase],
+            $conn
+        );
+        if ($updCapBase === false) throw new Exception('Erro ao atualizar destino da capacidade.');
 
         for ($i = 1; $i < count($chaves); $i += 1) {
             $chave = (string)$chaves[$i];
@@ -4403,6 +4474,15 @@ if ($acao === 'desconectar_carregamento') {
                     [$unidade, $seqNew, $placaBase, $tpNovo]
                 );
             }
+            $destinoCapNovo = $isEntregaSplit ? '' : $chave;
+            $updCapNovo = sql(
+                "UPDATE {$tabelaCap}
+                 SET destino = NULLIF(\$1, ''), paradas = ''
+                 WHERE unidade = \$2 AND seq_carregamento = \$3",
+                [$destinoCapNovo, $unidade, $seqNew],
+                $conn
+            );
+            if ($updCapNovo === false) throw new Exception('Erro ao atualizar destino da capacidade.');
 
             if ($isEntregaSplit) {
                 $up = sql(

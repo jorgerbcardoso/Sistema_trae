@@ -295,6 +295,8 @@ $mapDestinoCompart = buildMapaDestinoCompartilhadoImport($conn, $tblUnidade);
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS simulado BOOLEAN DEFAULT FALSE");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS nro_linha INT");
 @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS destino VARCHAR(30)");
+@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS paradas TEXT");
 
 $seqName = "{$domain}_seq_carregamento_seq";
 @pg_query($conn, "CREATE SEQUENCE IF NOT EXISTS {$seqName}");
@@ -1573,13 +1575,21 @@ foreach ($placas_ssw as $placa) {
                 vlr_frete_carreteiro NUMERIC,
                 simulado         BOOLEAN DEFAULT FALSE,
                 nro_linha        INT,
+                destino          VARCHAR(30),
+                paradas          TEXT,
                 PRIMARY KEY (unidade, seq_carregamento)
             )
         ");
         @pg_query($conn,
-            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento)
-             VALUES ('{$unidadeEsc}', {$seqCarreg}, '{$placaProvEsc}', {$nroLinhaCarEsc}, 'T')
-             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET placa_provisoria = EXCLUDED.placa_provisoria, nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha), simulado = FALSE, tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, 'T')"
+            "INSERT INTO {$tabelaCap} (unidade, seq_carregamento, placa_provisoria, nro_linha, tp_carregamento, destino, paradas)
+             VALUES ('{$unidadeEsc}', {$seqCarreg}, '{$placaProvEsc}', {$nroLinhaCarEsc}, 'T', {$destinoCarEsc}, {$unidadesCarEsc})
+             ON CONFLICT (unidade, seq_carregamento) DO UPDATE SET
+                placa_provisoria = EXCLUDED.placa_provisoria,
+                nro_linha = COALESCE(EXCLUDED.nro_linha, {$tabelaCap}.nro_linha),
+                simulado = FALSE,
+                tp_carregamento = COALESCE({$tabelaCap}.tp_carregamento, 'T'),
+                destino = COALESCE(NULLIF(BTRIM({$tabelaCap}.destino), ''), EXCLUDED.destino),
+                paradas = COALESCE(NULLIF(BTRIM({$tabelaCap}.paradas), ''), EXCLUDED.paradas)"
         );
 
         if (empty($ctes)) {
