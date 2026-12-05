@@ -87,11 +87,22 @@ function buildMapaDestinoCompartilhadoCtesCarreg($conn, string $tblUnidade): arr
 }
 
 $currentUser = getCurrentUser();
-$unidade = strtoupper(trim(
+$unidadeSessao = strtoupper(trim(
     $currentUser['unidade_atual']
     ?? $currentUser['unidade']
     ?? ''
 ));
+$unidade = strtoupper(trim(
+    $input['unidade']
+    ?? $unidadeSessao
+    ?? ''
+));
+if ($unidadeSessao === '') {
+    respondJson(['success' => false, 'message' => 'Unidade do usuário não identificada.']);
+}
+if ($unidadeSessao !== 'MTZ' && $unidade !== $unidadeSessao) {
+    respondJson(['success' => false, 'message' => 'Unidade não autorizada.']);
+}
 
 $conn = connect();
 $tabela = "{$domain}_carregamento";
@@ -101,6 +112,9 @@ $cteTableOk = tabelaExisteCtesCarreg($conn, $tblCte);
 $hasSeqCte = false;
 $hasTpFrete = false;
 $hasCnpjEmit = false;
+$hasUltOcor = false;
+$hasDataUltOcor = false;
+$hasHoraUltOcor = false;
 if ($cteTableOk) {
     try {
         $resCols = sql(
@@ -116,11 +130,17 @@ if ($cteTableOk) {
             if ($name === 'seq_cte') $hasSeqCte = true;
             if ($name === 'tp_frete') $hasTpFrete = true;
             if ($name === 'cnpj_emit') $hasCnpjEmit = true;
+            if ($name === 'ult_ocor') $hasUltOcor = true;
+            if ($name === 'data_ult_ocor') $hasDataUltOcor = true;
+            if ($name === 'hora_ult_ocor') $hasHoraUltOcor = true;
         }
     } catch (Exception $e) {
         $hasSeqCte = false;
         $hasTpFrete = false;
         $hasCnpjEmit = false;
+        $hasUltOcor = false;
+        $hasDataUltOcor = false;
+        $hasHoraUltOcor = false;
     }
 }
 $domainUpper = strtoupper($domain);
@@ -159,10 +179,18 @@ $joinCte = $cteTableOk
               )")
     : "";
 $joinCidParam = $cidParamOk ? "LEFT JOIN {$tblCidParam} cidp ON cidp.seq_cidade = cte.seq_cidade_entr" : "";
+$tblOcor = "{$domain}_ocorrencia";
+$ocorTableOk = $cteTableOk && $hasUltOcor && tabelaExisteCtesCarreg($conn, $tblOcor);
+$joinOcor = $ocorTableOk ? "LEFT JOIN {$tblOcor} ocur ON ocur.codigo = cte.ult_ocor" : "";
 $selNfs = $cteTableOk ? "COALESCE(cte.nfs, '') AS nfs," : "'' AS nfs,";
 $selUnidFec = $cidParamOk ? "COALESCE(cidp.unidade, '') AS unidade_fec," : "'' AS unidade_fec,";
 $selTpFrete = ($cteTableOk && $hasTpFrete) ? "COALESCE(cte.tp_frete::text, '') AS tp_frete," : "'' AS tp_frete,";
 $selCnpjEmit = ($cteTableOk && $hasCnpjEmit) ? "COALESCE(cte.cnpj_emit::text, '') AS cnpj_emit," : "'' AS cnpj_emit,";
+$selCodUltOcor = ($cteTableOk && $hasUltOcor) ? "COALESCE(cte.ult_ocor::text, '') AS cod_ult_ocor," : "'' AS cod_ult_ocor,";
+$selDescUltOcor = $ocorTableOk ? "COALESCE(ocur.descricao, '') AS desc_ult_ocor," : "'' AS desc_ult_ocor,";
+$selTipoUltOcor = $ocorTableOk ? "COALESCE(ocur.tipo, '') AS tipo_ult_ocor," : "'' AS tipo_ult_ocor,";
+$selDataUltOcor = ($cteTableOk && $hasDataUltOcor) ? "COALESCE(TO_CHAR(cte.data_ult_ocor::date, 'DD/MM/YYYY'), '') AS data_ult_ocor," : "'' AS data_ult_ocor,";
+$selHoraUltOcor = ($cteTableOk && $hasHoraUltOcor) ? "COALESCE(TO_CHAR(NULLIF(cte.hora_ult_ocor::text, '')::time, 'HH24:MI'), '') AS hora_ult_ocor," : "'' AS hora_ult_ocor,";
 $joinCap = "LEFT JOIN {$tabelaCap} cap ON cap.unidade = car.unidade AND cap.seq_carregamento = car.seq_carregamento";
 
 $sql = "
@@ -176,6 +204,11 @@ $sql = "
         {$selUnidFec}
         {$selTpFrete}
         {$selCnpjEmit}
+        {$selCodUltOcor}
+        {$selDescUltOcor}
+        {$selTipoUltOcor}
+        {$selDataUltOcor}
+        {$selHoraUltOcor}
         TO_CHAR(
             CASE
                 WHEN car.data_emissao_cte IS NULL THEN NULL
@@ -231,6 +264,7 @@ $sql = "
     FROM {$tabela} car
     {$joinCap}
     {$joinCte}
+    {$joinOcor}
     {$joinCidParam}
     WHERE {$whereSql}
       AND car.nro_cte > 0
@@ -279,6 +313,13 @@ while ($res && ($row = pg_fetch_assoc($res))) {
         'ctrc'          => $ctrc,
         'nfs'           => $row['nfs'] ?? '',
         'cnpj_emit'     => $row['cnpj_emit'] ?? '',
+        'codUltOcor'    => (string)($row['cod_ult_ocor'] ?? ''),
+        'descUltOcor'   => (string)($row['desc_ult_ocor'] ?? ''),
+        'tipoUltOcor'   => (string)($row['tipo_ult_ocor'] ?? ''),
+        'dataUltOcor'   => trim(
+            ((string)($row['data_ult_ocor'] ?? ''))
+            . (((string)($row['hora_ult_ocor'] ?? '')) !== '' ? (' ' . (string)($row['hora_ult_ocor'] ?? '')) : '')
+        ),
         'unidade_carregamento' => strtoupper(trim($row['unidade_carregamento'] ?? '')),
         'data_emissao'  => $row['data_emissao'] ?? '',
         'data_prev_ent' => $row['data_prev_ent'] ?? '',
@@ -374,6 +415,13 @@ if (count($ctes) === 0 && $seqCarreg > 0) {
                     'ctrc'          => $ctrc,
                     'nfs'           => $row['nfs'] ?? '',
                     'cnpj_emit'     => $row['cnpj_emit'] ?? '',
+                    'codUltOcor'    => (string)($row['cod_ult_ocor'] ?? ''),
+                    'descUltOcor'   => (string)($row['desc_ult_ocor'] ?? ''),
+                    'tipoUltOcor'   => (string)($row['tipo_ult_ocor'] ?? ''),
+                    'dataUltOcor'   => trim(
+                        ((string)($row['data_ult_ocor'] ?? ''))
+                        . (((string)($row['hora_ult_ocor'] ?? '')) !== '' ? (' ' . (string)($row['hora_ult_ocor'] ?? '')) : '')
+                    ),
                     'unidade_carregamento' => strtoupper(trim($row['unidade_carregamento'] ?? '')),
                     'data_emissao'  => $row['data_emissao'] ?? '',
                     'data_prev_ent' => $row['data_prev_ent'] ?? '',

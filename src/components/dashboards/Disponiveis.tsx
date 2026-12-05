@@ -57,6 +57,7 @@ import {
   Search,
   DollarSign,
   Wallet,
+  BarChart3,
   RotateCcw,
   CircleHelp,
   Settings,
@@ -69,12 +70,14 @@ import {
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '../ui/dialog';
-import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../ui/tabs';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { useTooltipStyle } from './CustomTooltip';
 import { FilterSelectVeiculo } from './FilterSelectVeiculo';
 import { CteDetalhesDialog } from './CteDetalhesDialog';
+import { RelatorioCarregamentos } from './RelatorioCarregamentos';
+import { MtzAcessoArmazens } from './MtzAcessoArmazens';
 
 const DESTINOS_IGNORADOS_RVE = new Set<string>(['SAL', 'DK4', 'TNE', 'DEV']);
 const AVISO_SIMULACAO_TITULO =
@@ -11558,11 +11561,22 @@ export function Disponiveis() {
 
   const unidadeLogada = user?.unidade_atual || user?.unidade || '';
   const sigla = unidadeLogada.trim().toUpperCase();
-  const isMTZ = sigla === 'MTZ' || sigla === '';
+  const isMTZ = sigla === 'MTZ';
+  const [abaPrincipal, setAbaPrincipal] = useState<'carregamentos' | 'relatorio'>(() => isMTZ ? 'relatorio' : 'carregamentos');
+  const [relatorioInicializado, setRelatorioInicializado] = useState(isMTZ);
   const dominioUsuario = (user?.domain ?? '').trim().toUpperCase();
   const unidadeAtual = sigla;
   const isBNR = dominioUsuario === 'BNR';
   const painelAtivo = pageVisible && location.pathname.includes('/dashboards/disponiveis');
+
+  useEffect(() => {
+    if (isMTZ) {
+      setAbaPrincipal('relatorio');
+      setRelatorioInicializado(true);
+    } else {
+      setAbaPrincipal('carregamentos');
+    }
+  }, [isMTZ]);
 
   const shouldIgnoreDestinoRVE = (destinoRaw: string | null | undefined) => {
     if (dominioUsuario !== 'RVE' && dominioUsuario !== 'BNR') return false;
@@ -11842,6 +11856,7 @@ export function Disponiveis() {
   const [erroEntrega, setErroEntrega] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isMTZ) return;
     let ativo = true;
     (async () => {
       try {
@@ -11862,7 +11877,7 @@ export function Disponiveis() {
       }
     })();
     return () => { ativo = false; };
-  }, []);
+  }, [isMTZ, unidadeAtual]);
 
   const { diaCarregaKeyHoje, diaCarregaKeyOntem } = React.useMemo(() => {
     const d = new Date().getDay();
@@ -12246,7 +12261,7 @@ export function Disponiveis() {
 
   useEffect(() => {
     if (!painelAtivo) return;
-    if (!sigla) return;
+    if (!sigla || isMTZ) return;
     if (autoBipagemEntregaIntervalRef.current) clearInterval(autoBipagemEntregaIntervalRef.current);
     void atualizarBipagensEntregaSilencioso();
     autoBipagemEntregaIntervalRef.current = setInterval(() => {
@@ -12256,7 +12271,7 @@ export function Disponiveis() {
       if (autoBipagemEntregaIntervalRef.current) clearInterval(autoBipagemEntregaIntervalRef.current);
       autoBipagemEntregaIntervalRef.current = null;
     };
-  }, [painelAtivo, sigla, atualizarBipagensEntregaSilencioso]);
+  }, [painelAtivo, sigla, isMTZ, atualizarBipagensEntregaSilencioso]);
 
   const carregarCarregamentosCalendario = useCallback(async () => {
     setLoadingCarregamentosCalendario(true);
@@ -12639,7 +12654,7 @@ export function Disponiveis() {
     }
   }, [carregarCarregamentos, dadosEntrega, filters.periodoPrevisaoInicio, filters.periodoPrevisaoFim, filters.tempoArmazemDe, filters.tempoArmazemAte, filters.ultOcorCodigos, ultOcorTouched, isBNR, dominioUsuario, unidadeAtual]);
 
-  const handleFinalizarCarregamento = useCallback(async (placa: string) => {
+  const handleFinalizarCarregamento = useCallback(async (placa: string, unidadeAcao: string = sigla, seqCarregamento?: number) => {
     const ok = await confirmar({
       title: 'Finalizar carregamento?',
       description: `Finalizar o carregamento "${placa}"?`,
@@ -12652,14 +12667,14 @@ export function Disponiveis() {
     try {
       const res = await apiFetch(
         `${ENVIRONMENT.apiBaseUrl}/dashboards/disponiveis/salvar_carregamento.php`,
-        { method: 'POST', body: JSON.stringify({ acao: 'finalizar_carregamento', placa }) },
+        { method: 'POST', body: JSON.stringify({ acao: 'finalizar_carregamento', unidade: unidadeAcao, placa, seq_carregamento: seqCarregamento }) },
         true
       );
       if (res.success) {
         toast.success(`Carregamento ${placa} finalizado.`);
         if (modoApontamento === placa) setModoApontamento(null);
         setCtesParaRemover(new Map());
-        await carregarCarregamentos();
+        if (!isMTZ && unidadeAcao === sigla) await carregarCarregamentos();
         return true;
       } else {
         toast.error(res.message || 'Erro ao finalizar carregamento');
@@ -12671,9 +12686,9 @@ export function Disponiveis() {
     } finally {
       setBloqueioOperacao(null);
     }
-  }, [carregarCarregamentos, modoApontamento, confirmar]);
+  }, [carregarCarregamentos, modoApontamento, confirmar, sigla, isMTZ]);
 
-  const handleExcluirCarregamento = useCallback(async (carregamento: Carregamento) => {
+  const handleExcluirCarregamento = useCallback(async (carregamento: Carregamento, unidadeAcao: string = sigla) => {
     const placa = String(carregamento?.placa_provisoria ?? '').trim().toUpperCase();
     const seqCarregamento = Number((carregamento as any)?.seq_carregamento ?? 0) || 0;
     if (!placa && seqCarregamento <= 0) return false;
@@ -12689,14 +12704,22 @@ export function Disponiveis() {
     try {
       const res = await apiFetch(
         `${ENVIRONMENT.apiBaseUrl}/dashboards/disponiveis/salvar_carregamento.php`,
-        { method: 'POST', body: JSON.stringify({ acao: 'deletar_carregamento', placa, seq_carregamento: seqCarregamento || undefined }) },
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            acao: carregamento.data_finalizacao ? 'deletar_carregamento_finalizado' : 'deletar_carregamento',
+            unidade: unidadeAcao,
+            placa,
+            seq_carregamento: seqCarregamento || undefined,
+          }),
+        },
         true
       );
       if (res.success) {
         toast.success(`Carregamento ${placa} excluído.`);
         if (modoApontamento === placa) setModoApontamento(null);
         setCtesParaRemover(new Map());
-        await carregarCarregamentos();
+        if (!isMTZ && unidadeAcao === sigla) await carregarCarregamentos();
         return true;
       } else {
         toast.error(res.message || 'Erro ao excluir carregamento');
@@ -12708,7 +12731,7 @@ export function Disponiveis() {
     } finally {
       setBloqueioOperacao(null);
     }
-  }, [carregarCarregamentos, modoApontamento, confirmar]);
+  }, [carregarCarregamentos, modoApontamento, confirmar, sigla, isMTZ]);
 
   const handleCarregamentoAutomatico = useCallback(async (placa: string, unidadeDestino: string, paradas: string[], nroLinha?: number, opts?: { recarregar?: boolean; silent?: boolean; forcarMinFrete?: boolean }): Promise<{
     ok: boolean;
@@ -13091,8 +13114,8 @@ export function Disponiveis() {
     return best;
   }, []);
 
-  const abrirRota = useCallback(async (car: Carregamento, tipoSugestao?: string) => {
-    if (!sigla) return;
+  const abrirRota = useCallback(async (car: Carregamento, tipoSugestao?: string, unidadeAcao: string = sigla) => {
+    if (!unidadeAcao) return;
     if (loadingRota) return;
     setRotaCarregamentoPlaca(car.placa_provisoria);
     setRotaTipoSugestao(String(tipoSugestao ?? '').trim());
@@ -13100,7 +13123,7 @@ export function Disponiveis() {
     try {
       const res = await apiFetch(
         `${ENVIRONMENT.apiBaseUrl}/dashboards/disponiveis/get_rota_carregamento.php`,
-        { method: 'POST', body: JSON.stringify({ placa: car.placa_provisoria, unidade: sigla, seq_carregamento: (car as any).seq_carregamento ?? null }) },
+        { method: 'POST', body: JSON.stringify({ placa: car.placa_provisoria, unidade: unidadeAcao, seq_carregamento: (car as any).seq_carregamento ?? null }) },
         true
       );
       if (res.success) {
@@ -13117,6 +13140,27 @@ export function Disponiveis() {
       setRotaCarregamentoPlaca(null);
     }
   }, [sigla, loadingRota]);
+
+  const abrirRotaRelatorio = useCallback((row: any, dadosRota: any) => {
+    const carregamento = {
+      placa_provisoria: row.placa,
+      seq_carregamento: row.seq_carregamento,
+      data_criacao: row.inclusao,
+      data_finalizacao: row.finalizacao || null,
+      hora_finalizacao: row.hora_finalizacao,
+      destino: '',
+      paradas: '',
+      ctes: [],
+      total_frete: row.vlr_frete,
+      total_peso: row.peso_real,
+      total_cubagem: row.cubagem,
+      total_mercadoria: row.vlr_merc,
+    } as unknown as Carregamento;
+    setRotaDados(dadosRota);
+    setRotaCarregamento(carregamento);
+    setRotaTipoSugestao('');
+    setRotaModalAberto(true);
+  }, []);
 
   const abrirHub = useCallback(async (car: Carregamento) => {
     if (!sigla) return;
@@ -13375,10 +13419,7 @@ export function Disponiveis() {
   }, [sigla, loadingInicial, bloqueioOperacao, importarCarregamentosSSWObrigatorio, carregar, carregarEntrega]);
 
   useEffect(() => {
-    if (isMTZ) {
-      toast.error('Acesso não permitido para a unidade MTZ. Faça login em uma unidade específica.');
-      return;
-    }
+    if (isMTZ) return;
     if (!sigla) return;
     let ativo = true;
     void (async () => {
@@ -13410,7 +13451,13 @@ export function Disponiveis() {
     !!filters.periodoPrevisaoInicio ||
     !!filters.periodoPrevisaoFim ||
     !!filters.tempoArmazemDe ||
-    !!filters.tempoArmazemAte;
+    !!filters.tempoArmazemAte ||
+    (filters.ultOcorCodigos?.length ?? 0) > 0;
+
+  const formatarDataFiltroResumo = (value: string) => {
+    const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return match ? `${match[3]}/${match[2]}` : value;
+  };
 
   const parseDataISO = (v: string): Date | null => {
     const s = (v ?? '').trim();
@@ -14136,30 +14183,9 @@ export function Disponiveis() {
               <span className="font-mono">{formatBytes(entregaLoaded)}{entregaTotal ? `/${formatBytes(entregaTotal)}` : ''}</span>
             </div>
           )}
-          {!isMTZ && (
+          {!isMTZ && abaPrincipal === 'carregamentos' && (
             <>
               <Dialog open={showFilters} onOpenChange={setShowFilters}>
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <DialogTrigger asChild>
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          className="relative dark:border-slate-600 dark:hover:bg-slate-800 print:hidden"
-                        >
-                          <Filter className="w-4 h-4" />
-                          {hasFiltrosAtivos && (
-                            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-blue-600" />
-                          )}
-                        </Button>
-                      </DialogTrigger>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>Filtros</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
                 <DialogContent className="sm:max-w-[700px] bg-white dark:bg-slate-900 h-[calc(100vh-80px)] overflow-hidden flex flex-col">
                   <DialogHeader>
                     <DialogTitle className="text-slate-900 dark:text-slate-100">Filtros</DialogTitle>
@@ -14648,7 +14674,7 @@ export function Disponiveis() {
                           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">Filtros</p>
                         </div>
                         <p className="text-xs text-slate-600 dark:text-slate-300 mt-2">
-                          Use o botão de filtros no topo para refinar a visualização. Os filtros são aplicados após carregar os dados (não alteram a importação).
+                          Use a faixa de filtros na aba Carregamentos para refinar a visualização. Os filtros são aplicados após carregar os dados (não alteram a importação).
                         </p>
                         <div className="mt-3 grid gap-3 md:grid-cols-2">
                           <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
@@ -14938,13 +14964,19 @@ export function Disponiveis() {
         </div>
       }
     >
-      {isMTZ || unidadePermiteCarregamento === false ? (
+      {!sigla ? (
         <div className="flex flex-col items-center justify-center py-24 text-slate-400 dark:text-slate-500">
           <Building2 className="w-16 h-16 mb-4 opacity-30" />
-          <p className="text-lg font-medium">{isMTZ ? 'Acesso não disponível para a unidade MTZ' : 'Unidade não configurada para efetuar carregamentos'}</p>
-          <p className="text-sm mt-1">{isMTZ ? 'Faça login em uma unidade específica para visualizar este painel.' : 'Verifique o CADASTRO DE UNIDADES.'}</p>
+          <p className="text-lg font-medium">Unidade do usuário não identificada</p>
+          <p className="text-sm mt-1">Selecione uma unidade para acessar este painel.</p>
         </div>
-      ) : (loadingInicial || loading) && !dados ? (
+      ) : !isMTZ && unidadePermiteCarregamento === false ? (
+        <div className="flex flex-col items-center justify-center py-24 text-slate-400 dark:text-slate-500">
+          <Building2 className="w-16 h-16 mb-4 opacity-30" />
+          <p className="text-lg font-medium">Unidade não configurada para efetuar carregamentos</p>
+          <p className="text-sm mt-1">Verifique o CADASTRO DE UNIDADES.</p>
+        </div>
+      ) : !isMTZ && (loadingInicial || loading) && !dados ? (
         <div className="flex flex-col items-center justify-center py-24 text-slate-400 dark:text-slate-500">
           <Loader2 className="w-12 h-12 animate-spin mb-4 text-indigo-500" />
           <p className="text-base">Aguarde...</p>
@@ -14964,8 +14996,49 @@ export function Disponiveis() {
             </div>
           </div>
         </div>
-      ) : dados ? (
+      ) : (dados || isMTZ) ? (
         <div className="space-y-6">
+          <Tabs
+            value={abaPrincipal}
+            onValueChange={(value) => {
+              const next = value as 'carregamentos' | 'relatorio';
+              setAbaPrincipal(next);
+              if (next === 'relatorio') setRelatorioInicializado(true);
+            }}
+            className="space-y-4"
+          >
+            <TabsList className="w-full h-auto justify-start rounded-none border-b border-slate-200 bg-transparent p-0 dark:border-slate-700">
+              {!isMTZ && (
+                <TabsTrigger
+                  value="carregamentos"
+                  className="rounded-none border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-5 py-3 text-sm text-slate-500 shadow-none data-[state=active]:border-indigo-500 data-[state=active]:bg-transparent data-[state=active]:text-indigo-600 data-[state=active]:shadow-none dark:text-slate-400 dark:data-[state=active]:text-indigo-400"
+                >
+                  <Truck className="w-4 h-4 mr-2" />
+                  Carregamentos
+                </TabsTrigger>
+              )}
+              <TabsTrigger
+                value="relatorio"
+                className="rounded-none border-x-0 border-t-0 border-b-2 border-transparent bg-transparent px-5 py-3 text-sm text-slate-500 shadow-none data-[state=active]:border-indigo-500 data-[state=active]:bg-transparent data-[state=active]:text-indigo-600 data-[state=active]:shadow-none dark:text-slate-400 dark:data-[state=active]:text-indigo-400"
+              >
+                <BarChart3 className="w-4 h-4 mr-2" />
+                Relatório de Carregamentos
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="relatorio" forceMount={relatorioInicializado ? true : undefined} className="mt-4">
+              {isMTZ && <div className="mb-4"><MtzAcessoArmazens /></div>}
+              <RelatorioCarregamentos
+                unidadeUsuario={sigla}
+                isMtz={isMTZ}
+                onAbrirRoteirizador={abrirRotaRelatorio}
+                onFinalizar={(row) => handleFinalizarCarregamento(row.placa, row.unidade, row.seq_carregamento)}
+                onExcluir={(row) => handleExcluirCarregamento({
+                  placa_provisoria: row.placa,
+                  seq_carregamento: row.seq_carregamento,
+                  data_finalizacao: row.finalizacao || null,
+                } as Carregamento, row.unidade)}
+                legacyCards={dados && !isMTZ ? (
+                  <>
           {(() => {
             const baseArmazem  = totalGeralArmazem;
             const baseTransito = totalGeralTransito;
@@ -15101,7 +15174,56 @@ export function Disponiveis() {
               </div>
             );
           })()}
-
+                  </>
+                ) : null}
+              />
+            </TabsContent>
+            {!isMTZ && (
+              <TabsContent value="carregamentos" className="mt-4 space-y-6">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => {
+                setTempFilters(filters);
+                setShowFilters(true);
+              }}
+            >
+              <Filter className="mr-1.5 h-4 w-4" />
+              Filtros
+              {hasFiltrosAtivos && <span className="ml-1 rounded-full bg-indigo-100 px-1.5 text-[10px] text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200">Ativos</span>}
+            </Button>
+            <div className="flex min-w-0 flex-wrap gap-1.5">
+              {!hasFiltrosAtivos && <span className="text-xs text-slate-500 dark:text-slate-400">Nenhum filtro aplicado</span>}
+              {(filters.periodoEmissaoInicio || filters.periodoEmissaoFim) && (
+                <Badge variant="outline" className="font-normal text-[11px]">
+                  Emissão: {formatarDataFiltroResumo(filters.periodoEmissaoInicio) || '—'} a {formatarDataFiltroResumo(filters.periodoEmissaoFim) || '—'}
+                </Badge>
+              )}
+              {(filters.periodoPrevisaoInicio || filters.periodoPrevisaoFim) && (
+                <Badge variant="outline" className="font-normal text-[11px]">
+                  Previsão: {formatarDataFiltroResumo(filters.periodoPrevisaoInicio) || '—'} a {formatarDataFiltroResumo(filters.periodoPrevisaoFim) || '—'}
+                </Badge>
+              )}
+              {(filters.tempoArmazemDe || filters.tempoArmazemAte) && (
+                <Badge variant="outline" className="font-normal text-[11px]">
+                  Armazém: {filters.tempoArmazemDe || '—'} a {filters.tempoArmazemAte || '—'} dias
+                </Badge>
+              )}
+              {filters.unidadeDestino.length > 0 && (
+                <Badge variant="outline" className="font-normal text-[11px]">
+                  Destino: {filters.unidadeDestino.join(', ')}
+                </Badge>
+              )}
+              {filters.ultOcorCodigos.length > 0 && (
+                <Badge variant="outline" className="font-normal text-[11px]">
+                  Ocorrências: {filters.ultOcorCodigos.join(', ')}
+                </Badge>
+              )}
+            </div>
+          </div>
           <div
             role="button"
             tabIndex={0}
@@ -15990,6 +16112,17 @@ export function Disponiveis() {
             <p className="text-xs text-slate-400 dark:text-slate-600 text-right">
               Dados gerados em: {ultimaAtualizacao}
             </p>
+          )}
+              </TabsContent>
+            )}
+          </Tabs>
+          {abaPrincipal === 'relatorio' && rotaModalAberto && rotaCarregamento && rotaDados && (
+            <ModalRotaCarregamento
+              carregamento={rotaCarregamento}
+              dados={rotaDados}
+              tipoVeiculoSugestao={rotaTipoSugestao}
+              onFechar={() => { setRotaModalAberto(false); setRotaCarregamento(null); setRotaDados(null); setRotaTipoSugestao(''); }}
+            />
           )}
         </div>
       ) : null}

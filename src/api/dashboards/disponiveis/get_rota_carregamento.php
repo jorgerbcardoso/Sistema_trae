@@ -13,12 +13,22 @@ if (!preg_match('/^[a-zA-Z0-9_]+$/', $domain)) {
 
 $input = getRequestInput();
 $currentUser = getCurrentUser();
-$unidade = strtoupper(trim(
-    $input['unidade']
-    ?? $currentUser['unidade_atual']
+$unidadeSessao = strtoupper(trim(
+    $currentUser['unidade_atual']
     ?? $currentUser['unidade']
     ?? ''
 ));
+$unidade = strtoupper(trim(
+    $input['unidade']
+    ?? $unidadeSessao
+    ?? ''
+));
+if ($unidadeSessao === '') {
+    respondJson(['success' => false, 'message' => 'Unidade do usuário não identificada.']);
+}
+if ($unidadeSessao !== 'MTZ' && $unidade !== $unidadeSessao) {
+    respondJson(['success' => false, 'message' => 'Unidade não autorizada.']);
+}
 $placa = strtoupper(trim((string)($input['placa'] ?? '')));
 $seqCarInput = (int)($input['seq_carregamento'] ?? 0);
 

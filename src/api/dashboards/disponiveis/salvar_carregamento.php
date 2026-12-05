@@ -11,16 +11,26 @@ $input  = getRequestInput();
 $acao   = $input['acao'] ?? '';
 
 $currentUser = getCurrentUser();
+$unidadeSessao = strtoupper(trim(
+    $currentUser['unidade_atual']
+    ?? $currentUser['unidade']
+    ?? ''
+));
 $unidade = strtoupper(trim(
     $input['unidade']
-    ?? $currentUser['unidade_atual']
-    ?? $currentUser['unidade']
+    ?? $unidadeSessao
     ?? ''
 ));
 $login = $currentUser['username'] ?? $auth['user']['username'] ?? '';
 
+if ($unidadeSessao === '') {
+    respondJson(['success' => false, 'message' => 'Unidade do usuário não identificada.'], 403);
+}
 if (empty($unidade)) {
     respondJson(['success' => false, 'message' => 'Unidade do usuário não identificada.']);
+}
+if ($unidadeSessao !== 'MTZ' && $unidade !== $unidadeSessao) {
+    respondJson(['success' => false, 'message' => 'Unidade não autorizada.']);
 }
 
 if (!preg_match('/^[a-zA-Z0-9_]+$/', $domain)) {
@@ -173,7 +183,7 @@ function getUnidadesOcupadasCarregamentos($conn, $tabela, $tabelaCap, $unidade) 
 }
 
 // ─── Helper: atualizar CT-es do TMS ANTES de finalizar (falha NÃO bloqueia) ──
-function _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqName, $unidade, $login, $placa) {
+function _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqName, $unidade, $login, $placa, $seqCarregamentoInput = 0) {
     try {
         $unidadeEsc = pg_escape_string($conn, $unidade);
         $loginEsc   = pg_escape_string($conn, $login);
@@ -182,16 +192,22 @@ function _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqN
 
         $resCarBase = null;
         try {
+            $seqCarregamentoInput = (int)$seqCarregamentoInput;
+            $whereCarregamento = $seqCarregamentoInput > 0
+                ? 'unidade = $1 AND seq_carregamento = $2'
+                : 'unidade = $1 AND UPPER(placa_provisoria) = $2';
             $resCarBase = sql(
                 "SELECT
                     seq_carregamento, destino, unidades, setores_entrega, origem_criacao,
                     data_finalizacao, hora_finalizacao, login_finalizacao,
                     data_inclusao, hora_inclusao
                  FROM {$tabela}
-                 WHERE unidade = \$1 AND UPPER(placa_provisoria) = \$2
+                 WHERE {$whereCarregamento}
                  ORDER BY data_inclusao DESC, hora_inclusao DESC
                  LIMIT 1",
-                [$unidade, strtoupper(trim((string)$placa))],
+                $seqCarregamentoInput > 0
+                    ? [$unidade, $seqCarregamentoInput]
+                    : [$unidade, strtoupper(trim((string)$placa))],
                 $conn
             );
         } catch (Exception $e) {}
@@ -1890,13 +1906,14 @@ if ($acao === 'excluir_todos') {
 // ─── Ação: finalizar carregamento ─────────────────────────────────────────────
 if ($acao === 'finalizar_carregamento') {
     $placa = strtoupper(trim((string)($input['placa'] ?? '')));
+    $seqCarregInput = (int)($input['seq_carregamento'] ?? 0);
     if ($placa === '') {
         respondJson(['success' => false, 'message' => 'Placa não informada.']);
     }
 
     $dtFinalizacao = null;
     try {
-        $dtFinalizacao = _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqName, $unidade, $login, $placa);
+        $dtFinalizacao = _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqName, $unidade, $login, $placa, $seqCarregInput);
     } catch (Exception $e) {
     }
 
@@ -1916,8 +1933,9 @@ if ($acao === 'finalizar_carregamento') {
              login_finalizacao = $3
          WHERE unidade = $4
            AND placa_provisoria = $5
+           AND ($6::int <= 0 OR seq_carregamento = $6)
            AND data_finalizacao IS NULL",
-        [$dataFin, $horaFin, $login, $unidade, $placa],
+        [$dataFin, $horaFin, $login, $unidade, $placa, $seqCarregInput],
         $conn
     );
 

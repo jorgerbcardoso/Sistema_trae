@@ -33,10 +33,14 @@ if (!preg_match('/^[a-zA-Z0-9_]+$/', $domain)) {
 
 $input = getRequestInput();
 $currentUser = getCurrentUser();
+$unidadeSessao = strtoupper(trim(
+    $currentUser['unidade_atual']
+    ?? $currentUser['unidade']
+    ?? ''
+));
 $unidade = strtoupper(trim(
     $input['unidade']
-    ?? $currentUser['unidade_atual']
-    ?? $currentUser['unidade']
+    ?? $unidadeSessao
     ?? ''
 ));
 $placa = strtoupper(trim((string)($input['placa'] ?? '')));
@@ -45,9 +49,16 @@ $rotaTxt = (string)($input['rota'] ?? '');
 $mapImage = (string)($input['map_image'] ?? '');
 $rotaKm = ($input['rota_km'] ?? null);
 $linhas = $input['linhas'] ?? [];
+$whereAtivo = !empty($input['incluir_finalizados']) ? '' : ' AND data_finalizacao IS NULL';
 
+if ($unidadeSessao === '') {
+    respondJson(['success' => false, 'message' => 'Unidade do usuário não identificada.'], 403);
+}
 if ($unidade === '' || !preg_match('/^[A-Z0-9]{2,5}$/', $unidade)) {
     respondJson(['success' => false, 'message' => 'Unidade inválida.'], 400);
+}
+if ($unidadeSessao !== 'MTZ' && $unidade !== $unidadeSessao) {
+    respondJson(['success' => false, 'message' => 'Unidade não autorizada.'], 403);
 }
 if ($placa === '') {
     respondJson(['success' => false, 'message' => 'Placa inválida.'], 400);
@@ -234,8 +245,8 @@ if ($dadosCap['placa_definitiva'] !== '') {
 $freteTotal = 0.0;
 try {
     $qFrete = $seqCar > 0
-        ? "SELECT COALESCE(SUM(COALESCE(vlr_frete_cte, 0)), 0) AS total FROM {$tblCar} WHERE unidade = $1 AND seq_carregamento = $2 AND data_finalizacao IS NULL AND (nro_cte::text ~ '^[0-9]+$' AND (nro_cte::text)::int > 0)"
-        : "SELECT COALESCE(SUM(COALESCE(vlr_frete_cte, 0)), 0) AS total FROM {$tblCar} WHERE unidade = $1 AND UPPER(placa_provisoria) = UPPER($2) AND data_finalizacao IS NULL AND (nro_cte::text ~ '^[0-9]+$' AND (nro_cte::text)::int > 0)";
+        ? "SELECT COALESCE(SUM(COALESCE(vlr_frete_cte, 0)), 0) AS total FROM {$tblCar} WHERE unidade = $1 AND seq_carregamento = $2 {$whereAtivo} AND (nro_cte::text ~ '^[0-9]+$' AND (nro_cte::text)::int > 0)"
+        : "SELECT COALESCE(SUM(COALESCE(vlr_frete_cte, 0)), 0) AS total FROM {$tblCar} WHERE unidade = $1 AND UPPER(placa_provisoria) = UPPER($2) {$whereAtivo} AND (nro_cte::text ~ '^[0-9]+$' AND (nro_cte::text)::int > 0)";
     $pFrete = $seqCar > 0 ? [$unidade, $seqCar] : [$unidade, $placa];
     $resFrete = sql($qFrete, $pFrete, $conn);
     if ($resFrete && pg_num_rows($resFrete) > 0) {
@@ -320,8 +331,8 @@ try {
                ON cid.seq_cidade = cte.seq_cidade_entr
         WHERE car.unidade = $1
           AND UPPER(car.placa_provisoria) = UPPER($2)
-          AND car.data_finalizacao IS NULL
           {$whereSeq}
+          {$whereAtivo}
           AND (car.nro_cte::text ~ '^[0-9]+$' AND (car.nro_cte::text)::int > 0)
         ORDER BY
           CASE WHEN car.ordem IS NULL OR car.ordem <= 0 THEN 999999 ELSE car.ordem END,
