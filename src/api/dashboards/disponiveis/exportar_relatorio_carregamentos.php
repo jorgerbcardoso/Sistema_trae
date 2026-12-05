@@ -1,24 +1,52 @@
 <?php
 ini_set('display_errors', '0');
-error_reporting(0);
+error_reporting(E_ALL & ~E_DEPRECATED);
+ini_set('log_errors', '1');
 ini_set('memory_limit', '512M');
 set_time_limit(0);
 
 while (ob_get_level()) ob_end_clean();
 ob_start();
 
-require_once __DIR__ . '/../../config/phpspreadsheet_loader.php';
-require_once __DIR__ . '/../../config.php';
-require_once __DIR__ . '/relatorio_carregamentos_query.php';
+$exportStage = 'bootstrap';
+register_shutdown_function(static function () use (&$exportStage): void {
+    $error = error_get_last();
+    if (!$error || !in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+        return;
+    }
+    error_log(sprintf(
+        '[exportar_relatorio_carregamentos][%s] Fatal: %s em %s:%d',
+        $exportStage,
+        $error['message'] ?? 'erro desconhecido',
+        $error['file'] ?? 'arquivo desconhecido',
+        (int)($error['line'] ?? 0)
+    ));
+    while (ob_get_level()) ob_end_clean();
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['success' => false, 'message' => 'Não foi possível gerar a planilha.']);
+    }
+});
 
-set_exception_handler(static function (Throwable $e): void {
-    error_log('[exportar_relatorio_carregamentos] ' . $e->getMessage());
+require_once __DIR__ . '/../../config.php';
+set_exception_handler(static function (Throwable $e) use (&$exportStage): void {
+    error_log(sprintf(
+        '[exportar_relatorio_carregamentos][%s] %s em %s:%d',
+        $exportStage,
+        $e->getMessage(),
+        $e->getFile(),
+        $e->getLine()
+    ));
     while (ob_get_level()) ob_end_clean();
     if (!headers_sent()) header('Content-Type: application/json; charset=utf-8');
     http_response_code(500);
     echo json_encode(['success' => false, 'message' => 'Não foi possível gerar a planilha.']);
     exit;
 });
+
+require_once __DIR__ . '/../../config/phpspreadsheet_loader.php';
+require_once __DIR__ . '/relatorio_carregamentos_query.php';
 
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -27,6 +55,7 @@ use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 
+$exportStage = 'validacao';
 handleOptionsRequest();
 validateRequestMethod('POST');
 
@@ -92,6 +121,7 @@ if ($filters['tempo_min'] !== '' && $filters['tempo_max'] !== '' && $filters['te
     respondJson(['success' => false, 'message' => 'O tempo mínimo não pode ser maior que o máximo.']);
 }
 
+$exportStage = 'consulta';
 $conn = connect();
 $built = relatorio_carregamentos_build_query($conn, $domain, $filters);
 $res = sql(
@@ -100,8 +130,13 @@ $res = sql(
     $built['params'],
     $conn
 );
-if (!$res) respondJson(['success' => false, 'message' => 'Erro ao consultar carregamentos para exportação.']);
+if (!$res) {
+    $sqlError = $conn ? pg_last_error($conn) : 'Conexão com o banco indisponível.';
+    error_log('[exportar_relatorio_carregamentos][consulta] ' . $sqlError);
+    respondJson(['success' => false, 'message' => 'Erro ao consultar carregamentos para exportação.']);
+}
 
+$exportStage = 'montagem';
 $spreadsheet = new Spreadsheet();
 $sheet = $spreadsheet->getActiveSheet();
 $sheet->setTitle('Relatório');
@@ -134,8 +169,10 @@ $sheet->getStyle('A1')->applyFromArray([
 ]);
 $sheet->getStyle('A2:R4')->getFont()->getColor()->setRGB('475569');
 
+$exportStage = 'logo';
 $logoUrl = 'https://webpresto.com.br/images/logo_rel.png';
-$logoData = @file_get_contents($logoUrl);
+$logoContext = stream_context_create(['http' => ['timeout' => 2]]);
+$logoData = @file_get_contents($logoUrl, false, $logoContext);
 if ($logoData !== false) {
     $tmpLogo = tempnam(sys_get_temp_dir(), 'presto_relatorio_');
     if ($tmpLogo !== false) {
@@ -150,9 +187,7 @@ if ($logoData !== false) {
 }
 
 $headerRow = 6;
-foreach ($headers as $index => $header) {
-    $sheet->setCellValueByColumnAndRow($index + 1, $headerRow, $header);
-}
+$sheet->fromArray($headers, null, "A{$headerRow}");
 $sheet->getStyle("A{$headerRow}:{$lastCol}{$headerRow}")->applyFromArray([
     'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
     'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '17365D']],
@@ -178,6 +213,7 @@ $formatDate = static function ($date, $time = ''): string {
 };
 $rowIndex = $headerRow + 1;
 $totals = ['peso_real' => 0, 'peso_calc' => 0, 'cubagem' => 0, 'frete_disponivel' => 0, 'vlr_merc' => 0, 'vlr_frete' => 0, 'volumes' => 0, 'total_ctes' => 0];
+$exportStage = 'preenchimento';
 while ($item = pg_fetch_assoc($res)) {
     $type = strtoupper(trim((string)($item['tipo_carregamento'] ?? '')));
     $values = [
@@ -201,9 +237,7 @@ while ($item = pg_fetch_assoc($res)) {
         in_array(($item['ordem_impressa'] ?? ''), ['t', '1'], true) ? 'Sim' : 'Não',
         round((float)($item['tempo_horas'] ?? 0), 2),
     ];
-    foreach ($values as $index => $value) {
-        $sheet->setCellValueByColumnAndRow($index + 1, $rowIndex, $value);
-    }
+    $sheet->fromArray($values, null, "A{$rowIndex}", true);
     foreach ($totals as $key => $_) $totals[$key] += (float)($item[$key] ?? 0);
     $rowIndex++;
 }
@@ -249,5 +283,6 @@ header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetm
 header('Content-Disposition: attachment; filename="relatorio_carregamentos_' . date('Ymd_His') . '.xlsx"');
 header('Cache-Control: max-age=0');
 $writer = new Xlsx($spreadsheet);
+$exportStage = 'gravacao';
 $writer->save('php://output');
 exit;
