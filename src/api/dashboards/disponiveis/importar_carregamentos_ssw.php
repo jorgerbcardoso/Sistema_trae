@@ -103,6 +103,33 @@ function runImpPropVeic(string $domain, string $modo = 'RECENTE'): array {
     return ['success' => true];
 }
 
+/**
+ * Dispara a importação de veículos do TMS em background, sem bloquear o request.
+ * Possui throttle (no máximo 1 disparo a cada 5 minutos por domínio).
+ */
+function dispararImpPropVeicBackground(string $domain): void {
+    $dom = strtoupper(trim((string)$domain));
+    if ($dom === '' || !preg_match('/^[A-Z0-9_]+$/', $dom)) return;
+
+    $phpBin = '/usr/bin/php';
+    $script = '/var/www/html/imp_prop_veic.php';
+    if (!file_exists($phpBin) || !file_exists($script)) return;
+
+    $tmpDir = sys_get_temp_dir();
+    if (!is_string($tmpDir) || trim($tmpDir) === '') $tmpDir = '/tmp';
+    $stamp = rtrim($tmpDir, '/') . '/presto_imp_prop_veic_' . strtolower($dom) . '.ts';
+
+    $ultimo = @filemtime($stamp);
+    if ($ultimo && (time() - $ultimo) < 300) return; // throttle: no máximo a cada 5 min
+    @touch($stamp);
+
+    $cmd = 'cd /var/www/html && '
+        . escapeshellarg($phpBin) . ' ' . escapeshellarg($script)
+        . ' ' . escapeshellarg($dom) . ' ' . escapeshellarg('RECENTE')
+        . ' > /dev/null 2>&1 &';
+    @exec($cmd);
+}
+
 function tabelaExisteImport($conn, string $tableName): bool {
     $t = strtolower(trim($tableName));
     if ($t === '') return false;
@@ -249,32 +276,14 @@ try {
 }
 set_time_limit(600);
 
-// #region debug-point A:init
-$__dbgSession = 'ssw-import-empty-ctes';
-$__dbgRunId = 'pre-fix';
-$__dbgTraceId = bin2hex(random_bytes(8));
-$__dbgOutDir = __DIR__ . '/../../../..' . '/.dbg';
-$__dbgFile = $__dbgOutDir . '/trae-debug-log-' . $__dbgSession . '.ndjson';
-if (!is_dir($__dbgOutDir)) { @mkdir($__dbgOutDir, 0777, true); }
-$__dbg = static function(string $hypothesisId, string $msg, array $data = []) use ($__dbgSession, $__dbgRunId, $__dbgFile, $__dbgTraceId) {
-    $ev = [
-        'sessionId' => $__dbgSession,
-        'runId' => $__dbgRunId,
-        'hypothesisId' => $hypothesisId,
-        'ts' => (int)floor(microtime(true) * 1000),
-        'location' => basename(__FILE__),
-        'msg' => '[DEBUG] ' . $msg,
-        'data' => $data,
-        'traceId' => $__dbgTraceId,
-    ];
-    @file_put_contents($__dbgFile, json_encode($ev, JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND);
-};
-$__dbg('A', 'start', ['php' => PHP_VERSION]);
+// #region debug-point A:init (no-op: escrita de arquivo de debug desativada por performance)
+$__dbg = static function(string $hypothesisId, string $msg, array $data = []) {};
 // #endregion
 
-$importVeiculosRecentes = runImpPropVeic((string)$domain, 'RECENTE');
-$importVeiculosRecentesOk = (bool)($importVeiculosRecentes['success'] ?? false);
-$importVeiculosRecentesMsg = (string)($importVeiculosRecentes['message'] ?? '');
+// Importação de veículos em background: NÃO bloqueia o request (antes aguardava até 120s).
+dispararImpPropVeicBackground((string)$domain);
+$importVeiculosRecentesOk = true;
+$importVeiculosRecentesMsg = '';
 
 $tabela = "{$domain}_carregamento";
 $tabelaVeiculo = "{$domain}_veiculo";
@@ -285,22 +294,60 @@ $domainUpper = strtoupper(trim((string)$domain));
 $tblUnidade = getTabelaUnidadesDominioImport($conn, $domain);
 $mapDestinoCompart = buildMapaDestinoCompartilhadoImport($conn, $tblUnidade);
 
-@pg_query($conn, "ALTER TABLE {$tabela} ADD COLUMN IF NOT EXISTS origem_criacao VARCHAR(20)");
-@pg_query($conn, "ALTER TABLE {$tabela} ADD COLUMN IF NOT EXISTS data_finalizacao DATE");
-@pg_query($conn, "ALTER TABLE {$tabela} ADD COLUMN IF NOT EXISTS hora_finalizacao TIME");
-@pg_query($conn, "ALTER TABLE {$tabela} ADD COLUMN IF NOT EXISTS login_finalizacao VARCHAR(60)");
-@pg_query($conn, "ALTER TABLE {$tabela} ADD COLUMN IF NOT EXISTS seq_carregamento INT");
-@pg_query($conn, "ALTER TABLE {$tabela} ADD COLUMN IF NOT EXISTS bipado BOOLEAN DEFAULT FALSE");
-@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS seq_carregamento INT");
-@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS simulado BOOLEAN DEFAULT FALSE");
-@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS nro_linha INT");
-@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS tp_carregamento VARCHAR(1)");
-@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS destino VARCHAR(30)");
-@pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS paradas TEXT");
+// DDL idempotente: só executa ALTER quando a coluna/sequence realmente falta.
+// Antes rodava 12 ALTER + SET DEFAULT em TODA requisição, gerando lock ACCESS EXCLUSIVE
+// e travando leituras concorrentes (transferência/entrega). No caminho normal agora é zero DDL.
+$ddlCapCols = [];
+$ddlResCap = @pg_query_params($conn,
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND lower(table_name) = lower($1)",
+    [$tabelaCap]
+);
+while ($ddlResCap && ($ddlRow = pg_fetch_assoc($ddlResCap))) {
+    $ddlCapCols[strtolower((string)($ddlRow['column_name'] ?? ''))] = true;
+}
+$ddlCarCols = [];
+$ddlResCar = @pg_query_params($conn,
+    "SELECT column_name, column_default FROM information_schema.columns WHERE table_schema = 'public' AND lower(table_name) = lower($1)",
+    [$tabela]
+);
+while ($ddlResCar && ($ddlRow = pg_fetch_assoc($ddlResCar))) {
+    $ddlCarCols[strtolower((string)($ddlRow['column_name'] ?? ''))] = (string)($ddlRow['column_default'] ?? '');
+}
+
+$ddlCarDefs = [
+    'origem_criacao'    => 'VARCHAR(20)',
+    'data_finalizacao'  => 'DATE',
+    'hora_finalizacao'  => 'TIME',
+    'login_finalizacao' => 'VARCHAR(60)',
+    'seq_carregamento'  => 'INT',
+    'bipado'            => 'BOOLEAN DEFAULT FALSE',
+];
+foreach ($ddlCarDefs as $ddlCol => $ddlDef) {
+    if (!array_key_exists($ddlCol, $ddlCarCols)) {
+        @pg_query($conn, "ALTER TABLE {$tabela} ADD COLUMN IF NOT EXISTS {$ddlCol} {$ddlDef}");
+    }
+}
+
+$ddlCapDefs = [
+    'seq_carregamento' => 'INT',
+    'simulado'         => 'BOOLEAN DEFAULT FALSE',
+    'nro_linha'        => 'INT',
+    'tp_carregamento'  => 'VARCHAR(1)',
+    'destino'          => 'VARCHAR(30)',
+    'paradas'          => 'TEXT',
+];
+foreach ($ddlCapDefs as $ddlCol => $ddlDef) {
+    if (!array_key_exists($ddlCol, $ddlCapCols)) {
+        @pg_query($conn, "ALTER TABLE {$tabelaCap} ADD COLUMN IF NOT EXISTS {$ddlCol} {$ddlDef}");
+    }
+}
 
 $seqName = "{$domain}_seq_carregamento_seq";
-@pg_query($conn, "CREATE SEQUENCE IF NOT EXISTS {$seqName}");
-@pg_query($conn, "ALTER TABLE {$tabela} ALTER COLUMN seq_carregamento SET DEFAULT nextval('{$seqName}')");
+$ddlSeqDefault = (string)($ddlCarCols['seq_carregamento'] ?? '');
+if (strpos($ddlSeqDefault, $seqName) === false) {
+    @pg_query($conn, "CREATE SEQUENCE IF NOT EXISTS {$seqName}");
+    @pg_query($conn, "ALTER TABLE {$tabela} ALTER COLUMN seq_carregamento SET DEFAULT nextval('{$seqName}')");
+}
 
 function nextSeqCarregamentoSsw($conn, $seqName) {
     $seqName = trim((string)$seqName);

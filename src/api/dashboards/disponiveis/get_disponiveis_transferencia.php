@@ -154,6 +154,53 @@ function downloadRelatorio019($sigla, $agora) {
 
     ssw_go('https://tms.ssw.inf.br/bin/menu01?act=TRO&f2=' . urlencode($sigla) . '&f3=101');
 
+    // Consulta a fila do ssw1440 (barata). Retorna o arquivo 019 concluído da unidade, se existir.
+    $tryFila019 = static function() use ($sigla): ?string {
+        $str1440 = ssw_go('https://tms.ssw.inf.br/bin/ssw1440');
+        $posXml = strpos($str1440, '<xml');
+        if ($posXml === false) return null;
+        $str1440 = substr($str1440, $posXml);
+        $endXml = strpos($str1440, '</xml>');
+        if ($endXml !== false) $str1440 = substr($str1440, 0, $endXml) . '</xml>';
+
+        $xml1440 = simplexml_load_string($str1440);
+        if (!$xml1440) return null;
+
+        for ($i = 0; $i <= 120; $i++) {
+            $seq = $xml1440->xpath('rs/r/f0')[$i];
+            if ($seq === null) break;
+            $opc = $xml1440->xpath('rs/r/f1')[$i];
+            $f4  = $xml1440->xpath('rs/r/f4')[$i];
+            $sit = $xml1440->xpath('rs/r/f6')[$i];
+            $f8  = $xml1440->xpath('rs/r/f8')[$i];
+
+            $unidF4 = strtoupper(trim((string)$f4));
+            if ($unidF4 !== $sigla) continue;
+            $sitDec = strtoupper(trim(html_entity_decode((string)$sit)));
+            if ($sitDec === '' || strpos($sitDec, 'CONCLU') === false) continue;
+            if (substr((string)$opc, 0, 3) !== '019') continue;
+
+            $f8dec = html_entity_decode((string)$f8);
+            if (preg_match("/ajaxEnvia\s*\(\s*'DOW(\d+)'\s*\)/", $f8dec, $mDow)) {
+                $htmlDow = ssw_go("https://tms.ssw.inf.br/bin/ssw1440?act=DOW{$mDow[1]}");
+                if (preg_match('/value="([^"]+)"/', $htmlDow, $mVal)) {
+                    $decoded = urldecode($mVal[1]);
+                    if (preg_match("/abrir\s*\(\s*'([^']+)'\s*,\s*'[^']*'\s*,\s*\d+\s*,\s*\d+\s*,\s*'([^']+)'/", $decoded, $mArq)) {
+                        $f = ssw_go("https://tms.ssw.inf.br/bin/ssw0424?act={$mArq[1]}&filename={$mArq[1]}&path={$mArq[2]}&down=1&nw=1");
+                        if (!empty($f) && strlen($f) >= 100) return $f;
+                    }
+                }
+            }
+            break;
+        }
+        return null;
+    };
+
+    // 1) Fila primeiro: evita disparar o ssw0036 quando o relatório já está na fila.
+    $file = $tryFila019();
+    if (!empty($file)) return $file;
+
+    // 2) Não estava na fila: gera via ssw0036.
     $agora12h = $agora + (12 * 3600);
     $dataPrevMan = date('dmy', $agora12h);
     $horaPrevMan = date('Hi', $agora12h);
@@ -185,57 +232,11 @@ function downloadRelatorio019($sigla, $agora) {
         if (!empty($file) && strlen($file) >= 100) return $file;
     }
 
-    for ($try = 0; $try < 25; $try++) {
-        $str1440 = ssw_go('https://tms.ssw.inf.br/bin/ssw1440');
-        $posXml = strpos($str1440, '<xml');
-        if ($posXml !== false) {
-            $str1440 = substr($str1440, $posXml);
-            $endXml = strpos($str1440, '</xml>');
-            if ($endXml !== false) $str1440 = substr($str1440, 0, $endXml) . '</xml>';
-        }
-
-        $xml1440 = simplexml_load_string($str1440);
-        $nomeArq019 = null;
-        $pathArq019 = null;
-
-        if ($xml1440) {
-            for ($i = 0; $i <= 120; $i++) {
-                $seq = $xml1440->xpath('rs/r/f0')[$i];
-                $opc = $xml1440->xpath('rs/r/f1')[$i];
-                $usr = $xml1440->xpath('rs/r/f3')[$i];
-                $f4  = $xml1440->xpath('rs/r/f4')[$i];
-                $sit = $xml1440->xpath('rs/r/f6')[$i];
-                $f8  = $xml1440->xpath('rs/r/f8')[$i];
-
-                if ($seq === null) break;
-
-                $unidF4 = strtoupper(trim((string)$f4));
-                if ($unidF4 !== $sigla) continue;
-                $sitDec = strtoupper(trim(html_entity_decode((string)$sit)));
-                if ($sitDec === '' || strpos($sitDec, 'CONCLU') === false) continue;
-                if (substr((string)$opc, 0, 3) !== '019') continue;
-
-                $f8dec = html_entity_decode((string)$f8);
-                if (preg_match("/ajaxEnvia\s*\(\s*'DOW(\d+)'\s*\)/", $f8dec, $mDow)) {
-                    $htmlDow = ssw_go("https://tms.ssw.inf.br/bin/ssw1440?act=DOW{$mDow[1]}");
-                    if (preg_match('/value="([^"]+)"/', $htmlDow, $mVal)) {
-                        $decoded = urldecode($mVal[1]);
-                        if (preg_match("/abrir\s*\(\s*'([^']+)'\s*,\s*'[^']*'\s*,\s*\d+\s*,\s*\d+\s*,\s*'([^']+)'/", $decoded, $mArq)) {
-                            $nomeArq019 = $mArq[1];
-                            $pathArq019 = $mArq[2];
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        if ($nomeArq019 && $pathArq019) {
-            $file = ssw_go("https://tms.ssw.inf.br/bin/ssw0424?act={$nomeArq019}&filename={$nomeArq019}&path={$pathArq019}&down=1&nw=1");
-            if (!empty($file) && strlen($file) >= 100) return $file;
-        }
-
-        usleep(400000);
+    // 3) Geração assíncrona: aguarda o arquivo aparecer na fila (poll curto).
+    for ($try = 0; $try < 10; $try++) {
+        $file = $tryFila019();
+        if (!empty($file)) return $file;
+        usleep(300000);
     }
 
     return null;

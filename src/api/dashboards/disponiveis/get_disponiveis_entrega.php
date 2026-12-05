@@ -33,6 +33,26 @@ if (in_array(strtoupper(trim($domain)), ['RVE', 'BNR'], true)) {
     }
 }
 
+// Cache em disco (mesmo padrão de get_disponiveis_transferencia): evita regerar o relatório 081
+// e refazer toda a consulta pesada a cada mount do painel.
+$cacheDirEnt = sys_get_temp_dir();
+if (!is_string($cacheDirEnt) || trim($cacheDirEnt) === '') $cacheDirEnt = '/tmp';
+$cacheKeyEnt = 'presto_disponiveis_entrega_'
+    . strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', (string)$domain)) . '_'
+    . strtolower(preg_replace('/[^a-zA-Z0-9_]/', '', (string)$sigla)) . '.json';
+$cacheFileEnt = rtrim($cacheDirEnt, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $cacheKeyEnt;
+$cacheTtlEnt = 120;
+if (is_file($cacheFileEnt)) {
+    $mtEnt = @filemtime($cacheFileEnt);
+    if ($mtEnt && (time() - $mtEnt) <= $cacheTtlEnt) {
+        $rawEnt = @file_get_contents($cacheFileEnt);
+        $cachedEnt = is_string($rawEnt) ? json_decode($rawEnt, true) : null;
+        if (is_array($cachedEnt) && (($cachedEnt['success'] ?? false) === true)) {
+            respondJson($cachedEnt);
+        }
+    }
+}
+
 ssw_login($domain);
 set_time_limit(120);
 ini_set('memory_limit', '256M');
@@ -52,95 +72,100 @@ $agora12h    = time() + (12 * 3600);
 $dataPrevMan = date('dmy', $agora12h);
 $horaPrevMan = date('Hi', $agora12h);
 
-$url0052 = 'https://tms.ssw.inf.br/bin/ssw0052?act=ENV'
-    . '&data_prev_man='      . $dataPrevMan
-    . '&hora_prev_man='      . $horaPrevMan
-    . '&tp_cliente_pag=T'
-    . '&tp_pessoa_dest=A'
-    . '&status_ctrc=C'
-    . '&ent_dificil=T'
-    . '&ctrc_pendente=T'
-    . '&lista_pendencias=N'
-    . '&lista_descarregados=T'
-    . '&unid_dest_final=T'
-    . '&lista_reversa=T'
-    . '&a_so_agend_obrig=T'
-    . '&apenas_prioritarios=T'
-    . '&id_tp_produto=T'
-    . '&fg_enderecados=T'
-    . '&relacionar_produtos=N'
-    . '&relatorio_excel=S'
-    . '&button_env_enable=ENV';
+// 1) Fila do ssw1440 primeiro (barato). Se o relatório 081 já estiver concluído na fila,
+//    NÃO gera novamente via ssw0052.
+$buscar081NaFila = static function() use ($sigla): ?string {
+    $str1440 = ssw_go('https://tms.ssw.inf.br/bin/ssw1440');
+    $posXml = strpos($str1440, '<xml');
+    if ($posXml === false) return null;
+    $str1440 = substr($str1440, $posXml);
+    $endXml = strpos($str1440, '</xml>');
+    if ($endXml !== false) $str1440 = substr($str1440, 0, $endXml) . '</xml>';
+    $xml1440 = simplexml_load_string($str1440);
+    if (!$xml1440) return null;
 
-$str0052 = ssw_go($url0052);
+    for ($i = 0; $i <= 100; $i++) {
+        $seq = $xml1440->xpath('rs/r/f0')[$i];
+        if ($seq === null) break;
+        $opc = $xml1440->xpath('rs/r/f1')[$i];
+        $usr = $xml1440->xpath('rs/r/f3')[$i];
+        $f4  = $xml1440->xpath('rs/r/f4')[$i];
+        $sit = $xml1440->xpath('rs/r/f6')[$i];
+        $f8  = $xml1440->xpath('rs/r/f8')[$i];
 
-if (substr($str0052, 0, 5) === '<foc ') {
-    respondJson(['success' => false, 'message' => 'Erro SSW ao gerar relatório 081: ' . $str0052]);
-}
+        $usr    = trim((string)$usr);
+        $unidF4 = strtoupper(trim((string)$f4));
 
-$file = null;
+        if ((substr((string)$opc, 0, 3) == '081')
+            && (($usr == 'presto') || ($usr == 'damasce1') || ($usr == 'claraj'))
+            && ((string)$sit == 'Conclu&iacute;do')
+            && ($unidF4 === strtoupper($sigla))
+        ) {
+            $f8dec = html_entity_decode((string)$f8);
+            if (preg_match("/ajaxEnvia\s*\(\s*'DOW(\d+)'\s*\)/", $f8dec, $mDow)) {
+                $htmlDow = ssw_go("https://tms.ssw.inf.br/bin/ssw1440?act=DOW{$mDow[1]}");
+                if (preg_match('/value="([^"]+)"/', $htmlDow, $mVal)) {
+                    $decoded = urldecode($mVal[1]);
+                    if (preg_match("/abrir\s*\(\s*'([^']+)'\s*,\s*'[^']*'\s*,\s*\d+\s*,\s*\d+\s*,\s*'([^']+)'/", $decoded, $mArq)) {
+                        $f = ssw_go("https://tms.ssw.inf.br/bin/ssw0424?act={$mArq[1]}&filename={$mArq[1]}&path={$mArq[2]}&down=1&nw=1");
+                        if (!empty($f) && strlen($f) >= 100) return $f;
+                    }
+                }
+            }
+            break;
+        }
+    }
+    return null;
+};
 
-$str0052dec  = urldecode($str0052);
-$queued081 = (strpos($str0052dec, 'Solicita &ccedil;&atilde;o enviada para processamento.') !== false);
-$actImediato = ssw_get_act($str0052dec);
-$arqImediato = ssw_get_arq($str0052dec);
+$file = $buscar081NaFila();
 
-if (!$queued081 && !empty($actImediato) && !empty($arqImediato)) {
-    $file = ssw_go("https://tms.ssw.inf.br/bin/ssw0424?act={$actImediato}&filename={$arqImediato}&path=&down=1&nw=1");
+if (empty($file) || strlen($file) < 100) {
+    // 2) Não estava na fila: gera agora via ssw0052.
+    $url0052 = 'https://tms.ssw.inf.br/bin/ssw0052?act=ENV'
+        . '&data_prev_man='      . $dataPrevMan
+        . '&hora_prev_man='      . $horaPrevMan
+        . '&tp_cliente_pag=T'
+        . '&tp_pessoa_dest=A'
+        . '&status_ctrc=C'
+        . '&ent_dificil=T'
+        . '&ctrc_pendente=T'
+        . '&lista_pendencias=N'
+        . '&lista_descarregados=T'
+        . '&unid_dest_final=T'
+        . '&lista_reversa=T'
+        . '&a_so_agend_obrig=T'
+        . '&apenas_prioritarios=T'
+        . '&id_tp_produto=T'
+        . '&fg_enderecados=T'
+        . '&relacionar_produtos=N'
+        . '&relatorio_excel=S'
+        . '&button_env_enable=ENV';
+
+    $str0052 = ssw_go($url0052);
+
+    if (substr($str0052, 0, 5) === '<foc ') {
+        respondJson(['success' => false, 'message' => 'Erro SSW ao gerar relatório 081: ' . $str0052]);
+    }
+
+    $str0052dec  = urldecode($str0052);
+    $queued081 = (strpos($str0052dec, 'Solicita &ccedil;&atilde;o enviada para processamento.') !== false);
+    $actImediato = ssw_get_act($str0052dec);
+    $arqImediato = ssw_get_arq($str0052dec);
+
+    if (!$queued081 && !empty($actImediato) && !empty($arqImediato)) {
+        $file = ssw_go("https://tms.ssw.inf.br/bin/ssw0424?act={$actImediato}&filename={$arqImediato}&path=&down=1&nw=1");
+    }
+
+    // 3) Geração assíncrona: aguarda o arquivo aparecer na fila (poll curto).
+    for ($try = 0; ($try < 8) && (empty($file) || strlen($file) < 100); $try++) {
+        $file = $buscar081NaFila();
+        if (empty($file) || strlen($file) < 100) usleep(300000);
+    }
 }
 
 if (empty($file) || strlen($file) < 100) {
-    $str1440 = ssw_go('https://tms.ssw.inf.br/bin/ssw1440');
-    $str1440 = substr($str1440, strpos($str1440, '<xml'), strlen($str1440));
-    $str1440 = substr($str1440, 0, strpos($str1440, '</xml>')) . '</xml>';
-    $xml1440 = simplexml_load_string($str1440);
-
-    $encontrado = false;
-    $nomeArq081 = null;
-    $pathArq081 = null;
-
-    if ($xml1440) {
-        for ($i = 0; $i <= 100; $i++) {
-            $seq = $xml1440->xpath('rs/r/f0')[$i];
-            $opc = $xml1440->xpath('rs/r/f1')[$i];
-            $usr = $xml1440->xpath('rs/r/f3')[$i];
-            $f4  = $xml1440->xpath('rs/r/f4')[$i];
-            $sit = $xml1440->xpath('rs/r/f6')[$i];
-            $f8  = $xml1440->xpath('rs/r/f8')[$i];
-
-            if ($seq === null) break;
-
-            $usr    = trim((string)$usr);
-            $unidF4 = strtoupper(trim((string)$f4));
-
-            if ((substr($opc, 0, 3) == '081')
-                && (($usr == 'presto') || ($usr == 'damasce1') || ($usr == 'claraj'))
-                && ((string)$sit == 'Conclu&iacute;do')
-                && ($unidF4 === strtoupper($sigla))
-            ) {
-                $encontrado = true;
-                $f8dec = html_entity_decode((string)$f8);
-
-                if (preg_match("/ajaxEnvia\s*\(\s*'DOW(\d+)'\s*\)/", $f8dec, $mDow)) {
-                    $htmlDow = ssw_go("https://tms.ssw.inf.br/bin/ssw1440?act=DOW{$mDow[1]}");
-                    if (preg_match('/value="([^"]+)"/', $htmlDow, $mVal)) {
-                        $decoded = urldecode($mVal[1]);
-                        if (preg_match("/abrir\s*\(\s*'([^']+)'\s*,\s*'[^']*'\s*,\s*\d+\s*,\s*\d+\s*,\s*'([^']+)'/", $decoded, $mArq)) {
-                            $nomeArq081 = $mArq[1];
-                            $pathArq081 = $mArq[2];
-                        }
-                    }
-                }
-                break;
-            }
-        }
-    }
-
-    if (!$encontrado || !$nomeArq081 || !$pathArq081) {
-        respondJson(['success' => false, 'message' => 'Relatório 081 não encontrado (nem gerado imediatamente nem na fila do ssw1440).']);
-    }
-
-    $file = ssw_go("https://tms.ssw.inf.br/bin/ssw0424?act={$nomeArq081}&filename={$nomeArq081}&path={$pathArq081}&down=1&nw=1");
+    respondJson(['success' => false, 'message' => 'Relatório 081 não encontrado (nem gerado imediatamente nem na fila do ssw1440).']);
 }
 
 if (empty($file) || strlen($file) < 100) {
@@ -602,12 +627,14 @@ foreach ($ctes as &$c) {
 }
 unset($c);
 
-respondJson([
+$respostaEntrega = [
     'success' => true,
     'data'    => [
         'ctes'     => $ctes,
         'sigla'    => $sigla,
         'geradoEm' => date('d/m/Y H:i:s'),
     ],
-]);
+];
+@file_put_contents($cacheFileEnt, json_encode($respostaEntrega));
+respondJson($respostaEntrega);
 
