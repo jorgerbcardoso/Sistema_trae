@@ -15025,7 +15025,11 @@ export function Disponiveis() {
                 Relatório de Carregamentos
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="relatorio" forceMount={relatorioInicializado ? true : undefined} className="mt-4">
+            <TabsContent
+              value="relatorio"
+              forceMount={relatorioInicializado ? true : undefined}
+              className={`mt-4 ${abaPrincipal === 'relatorio' ? '' : 'hidden'}`}
+            >
               {isMTZ && <div className="mb-4"><MtzAcessoArmazens /></div>}
               <RelatorioCarregamentos
                 unidadeUsuario={sigla}
@@ -15180,50 +15184,52 @@ export function Disponiveis() {
             </TabsContent>
             {!isMTZ && (
               <TabsContent value="carregamentos" className="mt-4 space-y-6">
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              onClick={() => {
-                setTempFilters(filters);
-                setShowFilters(true);
-              }}
-            >
-              <Filter className="mr-1.5 h-4 w-4" />
-              Filtros
-              {hasFiltrosAtivos && <span className="ml-1 rounded-full bg-indigo-100 px-1.5 text-[10px] text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200">Ativos</span>}
-            </Button>
-            <div className="flex min-w-0 flex-wrap gap-1.5">
-              {!hasFiltrosAtivos && <span className="text-xs text-slate-500 dark:text-slate-400">Nenhum filtro aplicado</span>}
-              {(filters.periodoEmissaoInicio || filters.periodoEmissaoFim) && (
-                <Badge variant="outline" className="font-normal text-[11px]">
-                  Emissão: {formatarDataFiltroResumo(filters.periodoEmissaoInicio) || '—'} a {formatarDataFiltroResumo(filters.periodoEmissaoFim) || '—'}
-                </Badge>
-              )}
-              {(filters.periodoPrevisaoInicio || filters.periodoPrevisaoFim) && (
-                <Badge variant="outline" className="font-normal text-[11px]">
-                  Previsão: {formatarDataFiltroResumo(filters.periodoPrevisaoInicio) || '—'} a {formatarDataFiltroResumo(filters.periodoPrevisaoFim) || '—'}
-                </Badge>
-              )}
-              {(filters.tempoArmazemDe || filters.tempoArmazemAte) && (
-                <Badge variant="outline" className="font-normal text-[11px]">
-                  Armazém: {filters.tempoArmazemDe || '—'} a {filters.tempoArmazemAte || '—'} dias
-                </Badge>
-              )}
-              {filters.unidadeDestino.length > 0 && (
-                <Badge variant="outline" className="font-normal text-[11px]">
-                  Destino: {filters.unidadeDestino.join(', ')}
-                </Badge>
-              )}
-              {filters.ultOcorCodigos.length > 0 && (
-                <Badge variant="outline" className="font-normal text-[11px]">
-                  Ocorrências: {filters.ultOcorCodigos.join(', ')}
-                </Badge>
-              )}
-            </div>
-          </div>
+          <button
+            type="button"
+            aria-label="Abrir filtros dos carregamentos disponíveis"
+            className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition-colors hover:border-indigo-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-indigo-700 dark:hover:bg-slate-900/80"
+            onClick={() => {
+              setTempFilters(filters);
+              setShowFilters(true);
+            }}
+          >
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
+                <Filter className="h-4 w-4 text-indigo-500" />
+                Filtros
+                {hasFiltrosAtivos && <Badge className="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200">Ativos</Badge>}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+                {!hasFiltrosAtivos && <span className="py-1 text-xs text-slate-500 dark:text-slate-400">Nenhum filtro aplicado</span>}
+                {(filters.periodoEmissaoInicio || filters.periodoEmissaoFim) && (
+                  <Badge variant="outline" className="font-normal text-[11px]">
+                    Emissão: {formatarDataFiltroResumo(filters.periodoEmissaoInicio) || '—'} a {formatarDataFiltroResumo(filters.periodoEmissaoFim) || '—'}
+                  </Badge>
+                )}
+                {(filters.periodoPrevisaoInicio || filters.periodoPrevisaoFim) && (
+                  <Badge variant="outline" className="font-normal text-[11px]">
+                    Previsão: {formatarDataFiltroResumo(filters.periodoPrevisaoInicio) || '—'} a {formatarDataFiltroResumo(filters.periodoPrevisaoFim) || '—'}
+                  </Badge>
+                )}
+                {(filters.tempoArmazemDe || filters.tempoArmazemAte) && (
+                  <Badge variant="outline" className="font-normal text-[11px]">
+                    Armazém: {filters.tempoArmazemDe || '—'} a {filters.tempoArmazemAte || '—'} dias
+                  </Badge>
+                )}
+                {filters.unidadeDestino.length > 0 && (
+                  <Badge variant="outline" className="font-normal text-[11px]">
+                    Destino: {filters.unidadeDestino.join(', ')}
+                  </Badge>
+                )}
+                {filters.ultOcorCodigos.length > 0 && (
+                  <Badge variant="outline" className="font-normal text-[11px]">
+                    Ocorrências: {filters.ultOcorCodigos.join(', ')}
+                  </Badge>
+                )}
+              </span>
+              <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-slate-500" />
+            </span>
+          </button>
           <div
             role="button"
             tabIndex={0}

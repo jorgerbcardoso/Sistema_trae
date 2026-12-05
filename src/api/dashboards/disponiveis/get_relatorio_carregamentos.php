@@ -193,88 +193,6 @@ if ($filters['tempo_min'] !== '' && $filters['tempo_max'] !== '' && $filters['te
 $built = relatorio_carregamentos_build_query($conn, $domain, $filters);
 $baseSql = $built['sql'];
 $params = $built['params'];
-$summary = [
-    'total' => 0,
-    'transferencias' => 0,
-    'entregas' => 0,
-    'simulados' => 0,
-    'iniciados' => 0,
-    'finalizados' => 0,
-    'peso_real' => 0,
-    'peso_calc' => 0,
-    'cubagem' => 0,
-    'frete_disponivel' => 0,
-    'vlr_merc' => 0,
-    'vlr_frete' => 0,
-    'volumes' => 0,
-    'tempo_medio_horas' => 0,
-];
-$resSummary = sql(
-    "SELECT
-        COUNT(*) AS total,
-        COUNT(*) FILTER (WHERE tipo_carregamento = 'T') AS transferencias,
-        COUNT(*) FILTER (WHERE tipo_carregamento = 'E') AS entregas,
-        COUNT(*) FILTER (WHERE status = 'Simulado') AS simulados,
-        COUNT(*) FILTER (WHERE status = 'Iniciado') AS iniciados,
-        COUNT(*) FILTER (WHERE status = 'Finalizado') AS finalizados,
-        COALESCE(SUM(peso_real), 0) AS peso_real,
-        COALESCE(SUM(peso_calc), 0) AS peso_calc,
-        COALESCE(SUM(cubagem), 0) AS cubagem,
-        COALESCE(SUM(frete_disponivel), 0) AS frete_disponivel,
-        COALESCE(SUM(vlr_merc), 0) AS vlr_merc,
-        COALESCE(SUM(vlr_frete), 0) AS vlr_frete,
-        COALESCE(SUM(volumes), 0) AS volumes,
-        COALESCE(AVG(tempo_horas), 0) AS tempo_medio_horas
-     FROM ({$baseSql}) r",
-    $params,
-    $conn
-);
-if (!$resSummary) {
-    error_log('[get_relatorio_carregamentos] Falha na consulta de totais.');
-    respondJson(['success' => false, 'message' => 'Não foi possível calcular os indicadores do relatório.']);
-}
-if ($resSummary && ($row = pg_fetch_assoc($resSummary))) {
-    foreach ($summary as $key => $_) {
-        $summary[$key] = in_array($key, ['total', 'transferencias', 'entregas', 'simulados', 'iniciados', 'finalizados'], true)
-            ? (int)($row[$key] ?? 0)
-            : (float)($row[$key] ?? 0);
-    }
-}
-
-$charts = ['status' => [], 'tipo' => [], 'dias' => []];
-$resCharts = sql(
-    "WITH report_data AS ({$baseSql})
-     SELECT 'status' AS grupo, status AS categoria, COUNT(*) AS quantidade,
-            COALESCE(SUM(vlr_frete), 0) AS frete
-     FROM report_data
-     GROUP BY status
-     UNION ALL
-     SELECT 'tipo', CASE WHEN tipo_carregamento = 'T' THEN 'Transferência' ELSE 'Entrega' END,
-            COUNT(*), COALESCE(SUM(vlr_frete), 0)
-     FROM report_data
-     GROUP BY tipo_carregamento
-     UNION ALL
-     SELECT 'dia', TO_CHAR(inclusao::date, 'YYYY-MM-DD'),
-            COUNT(*), COALESCE(SUM(vlr_frete), 0)
-     FROM report_data
-     GROUP BY inclusao::date
-     ORDER BY 1, 2",
-    $params,
-    $conn
-);
-if (!$resCharts) {
-    error_log('[get_relatorio_carregamentos] Falha na consulta dos gráficos.');
-    respondJson(['success' => false, 'message' => 'Não foi possível montar os gráficos do relatório.']);
-}
-while ($resCharts && ($row = pg_fetch_assoc($resCharts))) {
-    $key = $row['grupo'] === 'dia' ? 'dias' : ($row['grupo'] === 'tipo' ? 'tipo' : 'status');
-    $charts[$key][] = [
-        'categoria' => $row['categoria'],
-        'quantidade' => (int)$row['quantidade'],
-        'frete' => (float)$row['frete'],
-    ];
-}
-
 $page = max(1, (int)($input['pagina'] ?? 1));
 $pageSize = 50;
 $offset = ($page - 1) * $pageSize;
@@ -282,48 +200,96 @@ $sort = relatorio_carregamentos_sort_sql(
     (string)($input['ordenar_por'] ?? 'inclusao'),
     (string)($input['direcao'] ?? 'desc')
 );
-$pageParams = $params;
-$pageParams[] = $pageSize;
-$limitPlaceholder = '$' . count($pageParams);
-$pageParams[] = $offset;
-$offsetPlaceholder = '$' . count($pageParams);
-$resRows = sql(
-    "SELECT * FROM ({$baseSql}) r
-     ORDER BY {$sort}
-     LIMIT {$limitPlaceholder} OFFSET {$offsetPlaceholder}",
-    $pageParams,
+$queryParams = $params;
+$queryParams[] = $pageSize;
+$limitPlaceholder = '$' . count($queryParams);
+$queryParams[] = $offset;
+$offsetPlaceholder = '$' . count($queryParams);
+
+// Materializa o conjunto filtrado uma vez para reaproveitá-lo nos totais,
+// gráficos e registros paginados, evitando três execuções da mesma consulta-base.
+$resReport = sql(
+    "WITH report_data AS ({$baseSql}),
+     summary_data AS (
+         SELECT
+            COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE tipo_carregamento = 'T') AS transferencias,
+            COUNT(*) FILTER (WHERE tipo_carregamento = 'E') AS entregas,
+            COUNT(*) FILTER (WHERE status = 'Simulado') AS simulados,
+            COUNT(*) FILTER (WHERE status = 'Iniciado') AS iniciados,
+            COUNT(*) FILTER (WHERE status = 'Finalizado') AS finalizados,
+            COALESCE(SUM(peso_real), 0) AS peso_real,
+            COALESCE(SUM(peso_calc), 0) AS peso_calc,
+            COALESCE(SUM(cubagem), 0) AS cubagem,
+            COALESCE(SUM(frete_disponivel), 0) AS frete_disponivel,
+            COALESCE(SUM(vlr_merc), 0) AS vlr_merc,
+            COALESCE(SUM(vlr_frete), 0) AS vlr_frete,
+            COALESCE(SUM(volumes), 0) AS volumes,
+            COALESCE(AVG(tempo_horas), 0) AS tempo_medio_horas
+         FROM report_data
+     ),
+     status_data AS (
+         SELECT status AS categoria, COUNT(*) AS quantidade
+         FROM report_data
+         GROUP BY status
+     ),
+     tipo_data AS (
+         SELECT CASE WHEN tipo_carregamento = 'T' THEN 'Transferência' ELSE 'Entrega' END AS categoria,
+                COUNT(*) AS quantidade
+         FROM report_data
+         GROUP BY tipo_carregamento
+     ),
+     dia_data AS (
+         SELECT TO_CHAR(inclusao::date, 'YYYY-MM-DD') AS categoria,
+                COUNT(*) AS quantidade,
+                COALESCE(SUM(vlr_frete), 0) AS frete,
+                COALESCE(AVG(tempo_horas), 0) AS tempo_medio_horas
+         FROM report_data
+         GROUP BY inclusao::date
+     ),
+     page_data AS (
+         SELECT * FROM report_data
+         ORDER BY {$sort}
+         LIMIT {$limitPlaceholder} OFFSET {$offsetPlaceholder}
+     )
+     SELECT
+        (SELECT row_to_json(s)::text FROM summary_data s) AS summary_json,
+        jsonb_build_object(
+            'status', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object('categoria', categoria, 'quantidade', quantidade) ORDER BY categoria)
+                FROM status_data
+            ), '[]'::jsonb),
+            'tipo', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object('categoria', categoria, 'quantidade', quantidade) ORDER BY categoria)
+                FROM tipo_data
+            ), '[]'::jsonb),
+            'dias', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'categoria', categoria,
+                    'quantidade', quantidade,
+                    'frete', frete,
+                    'tempo_medio_horas', tempo_medio_horas
+                ) ORDER BY categoria)
+                FROM dia_data
+            ), '[]'::jsonb)
+        )::text AS charts_json,
+        COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY {$sort}) FROM page_data p), '[]'::jsonb)::text AS rows_json
+    ",
+    $queryParams,
     $conn
 );
-if (!$resRows) {
-    error_log('[get_relatorio_carregamentos] Falha na consulta paginada.');
-    respondJson(['success' => false, 'message' => 'Não foi possível carregar a lista de carregamentos.']);
+
+if (!$resReport || !($reportRow = pg_fetch_assoc($resReport))) {
+    error_log('[get_relatorio_carregamentos] Falha na consulta consolidada.');
+    respondJson(['success' => false, 'message' => 'Não foi possível carregar o relatório.']);
 }
-$rows = [];
-while ($resRows && ($row = pg_fetch_assoc($resRows))) {
-    $rows[] = [
-        'unidade' => (string)($row['unidade'] ?? ''),
-        'seq_carregamento' => (int)($row['seq_carregamento'] ?? 0),
-        'placa' => (string)($row['placa'] ?? ''),
-        'inclusao' => (string)($row['inclusao'] ?? ''),
-        'finalizacao' => (string)($row['finalizacao'] ?? ''),
-        'hora_finalizacao' => (string)($row['hora_finalizacao'] ?? ''),
-        'destinos' => (string)($row['destinos'] ?? ''),
-        'peso_real' => (float)($row['peso_real'] ?? 0),
-        'peso_calc' => (float)($row['peso_calc'] ?? 0),
-        'cubagem' => (float)($row['cubagem'] ?? 0),
-        'frete_disponivel' => (float)($row['frete_disponivel'] ?? 0),
-        'vlr_merc' => (float)($row['vlr_merc'] ?? 0),
-        'vlr_frete' => (float)($row['vlr_frete'] ?? 0),
-        'volumes' => (int)($row['volumes'] ?? 0),
-        'total_ctes' => (int)($row['total_ctes'] ?? 0),
-        'status' => (string)($row['status'] ?? ''),
-        'tipo_carregamento' => (string)($row['tipo_carregamento'] ?? ''),
-        'ordem_impressa' => in_array(($row['ordem_impressa'] ?? ''), ['t', '1'], true),
-        'proprietario' => (string)($row['proprietario'] ?? ''),
-        'cnpj_proprietario' => (string)($row['cnpj_proprietario'] ?? ''),
-        'tempo_horas' => (float)($row['tempo_horas'] ?? 0),
-    ];
-}
+
+$summary = json_decode((string)($reportRow['summary_json'] ?? ''), true);
+$charts = json_decode((string)($reportRow['charts_json'] ?? ''), true);
+$rows = json_decode((string)($reportRow['rows_json'] ?? ''), true);
+if (!is_array($summary)) $summary = [];
+if (!is_array($charts)) $charts = ['status' => [], 'tipo' => [], 'dias' => []];
+if (!is_array($rows)) $rows = [];
 
 respondJson([
     'success' => true,
@@ -332,6 +298,6 @@ respondJson([
     'charts' => $charts,
     'page' => $page,
     'page_size' => $pageSize,
-    'pages' => max(1, (int)ceil($summary['total'] / $pageSize)),
+    'pages' => max(1, (int)ceil(((int)($summary['total'] ?? 0)) / $pageSize)),
     'filters' => $filters,
 ]);
