@@ -15185,26 +15185,124 @@ export function Disponiveis() {
             {!isMTZ && (
               <TabsContent value="carregamentos" className="mt-4 space-y-6">
           {dados && (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-              {[
-                { label: 'No Armazém', valor: totalGeralArmazem, icon: Warehouse, tone: 'text-indigo-600 dark:text-indigo-300', bg: 'bg-indigo-100 dark:bg-indigo-900/40' },
-                { label: 'Em Trânsito', valor: totalGeralTransito, icon: Truck, tone: 'text-blue-600 dark:text-blue-300', bg: 'bg-blue-100 dark:bg-blue-900/40' },
-                { label: 'Coletas', valor: totalColetas, icon: PackageSearch, tone: 'text-emerald-600 dark:text-emerald-300', bg: 'bg-emerald-100 dark:bg-emerald-900/40' },
-                { label: 'Volumes', valor: totalGeralVol.toLocaleString('pt-BR'), icon: Package, tone: 'text-purple-600 dark:text-purple-300', bg: 'bg-purple-100 dark:bg-purple-900/40' },
-                { label: 'Peso Total', valor: `${fmtNumBR(totalGeralPeso / 1000, 1, 1)}t`, icon: Weight, tone: 'text-amber-600 dark:text-amber-300', bg: 'bg-amber-100 dark:bg-amber-900/40' },
-                { label: 'Cubagem', valor: `${fmtNumBR(totalGeralCubagem, 1, 1)} m³`, icon: Box, tone: 'text-teal-600 dark:text-teal-300', bg: 'bg-teal-100 dark:bg-teal-900/40' },
-                { label: 'Valor de Frete', valor: totalGeralFrete.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), icon: Wallet, tone: 'text-sky-600 dark:text-sky-300', bg: 'bg-sky-100 dark:bg-sky-900/40' },
-              ].map(({ label, valor, icon: Icon, tone, bg }) => (
-                <Card key={label} className="dark:border-slate-700 dark:bg-slate-900">
-                  <CardContent className="flex min-w-0 items-center gap-3 p-3">
-                    <div className={`rounded-lg p-2 ${bg}`}><Icon className={`h-4 w-4 ${tone}`} /></div>
-                    <div className="min-w-0">
-                      <p className="truncate text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">{valor}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{label}</p>
+            <div className="space-y-4">
+              {(() => {
+                const baseArmazem = totalGeralArmazem;
+                const baseTransito = totalGeralTransito;
+                const totalBase = baseArmazem + baseTransito + totalColetas;
+                const pctArmazem = totalBase > 0 ? Math.round((baseArmazem / totalBase) * 100) : 0;
+                const pctTransito = totalBase > 0 ? Math.round((baseTransito / totalBase) * 100) : 0;
+                const pctColetas = totalBase > 0 ? Math.round((totalColetas / totalBase) * 100) : 0;
+
+                const subArmazemParts = [];
+                if (totalArmazem > 0) subArmazemParts.push(`${totalArmazem} transf.`);
+                if (totalEntregaArmazem > 0) subArmazemParts.push(`${totalEntregaArmazem} entrega`);
+                const subArmazem = subArmazemParts.length > 1 ? subArmazemParts.join(' + ') : null;
+
+                const subTransitoParts = [];
+                if (ctesTransitoAlerta > 0) subTransitoParts.push(`${ctesTransitoAlerta} c/ atraso transf.`);
+                if (entregaAtrasadosTransito > 0) subTransitoParts.push(`${entregaAtrasadosTransito} c/ atraso entrega`);
+                const subTransito = subTransitoParts.length > 0 ? subTransitoParts.join(' · ') : null;
+
+                const cardsDonut = [
+                  {
+                    bgColor: 'bg-gradient-to-br from-indigo-50 to-indigo-100 dark:from-indigo-950 dark:to-indigo-900 border-indigo-200 dark:border-indigo-800',
+                    textColor: 'text-indigo-700 dark:text-indigo-300',
+                    emptyColor: '#e0e7ff', emptyColorDark: '#1e1b4b', cor: '#6366f1',
+                    icon: Warehouse, valor: baseArmazem, pct: pctArmazem, label: 'No Armazém',
+                    unidade: 'CT-e', sub: subArmazem, loadingExtra: loadingEntrega,
+                  },
+                  {
+                    bgColor: (ctesTransitoAlerta > 0 || entregaAtrasadosTransito > 0)
+                      ? 'bg-gradient-to-br from-orange-50 to-orange-100 dark:from-orange-950 dark:to-orange-900 border-orange-200 dark:border-orange-800'
+                      : 'bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-950 dark:to-blue-900 border-blue-200 dark:border-blue-800',
+                    textColor: (ctesTransitoAlerta > 0 || entregaAtrasadosTransito > 0) ? 'text-orange-700 dark:text-orange-300' : 'text-blue-700 dark:text-blue-300',
+                    emptyColor: (ctesTransitoAlerta > 0 || entregaAtrasadosTransito > 0) ? '#ffedd5' : '#dbeafe',
+                    emptyColorDark: (ctesTransitoAlerta > 0 || entregaAtrasadosTransito > 0) ? '#431407' : '#1e3a8a',
+                    cor: (ctesTransitoAlerta > 0 || entregaAtrasadosTransito > 0) ? '#f97316' : '#3b82f6',
+                    icon: Truck, valor: baseTransito, pct: pctTransito, label: 'Em Trânsito',
+                    unidade: 'CT-e', sub: subTransito, loadingExtra: loadingEntrega,
+                  },
+                  {
+                    bgColor: coletasAtrasadas > 0
+                      ? 'bg-gradient-to-br from-red-50 to-red-100 dark:from-red-950 dark:to-red-900 border-red-200 dark:border-red-800'
+                      : 'bg-gradient-to-br from-emerald-50 to-emerald-100 dark:from-emerald-950 dark:to-emerald-900 border-emerald-200 dark:border-emerald-800',
+                    textColor: coletasAtrasadas > 0 ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300',
+                    emptyColor: coletasAtrasadas > 0 ? '#fee2e2' : '#d1fae5',
+                    emptyColorDark: coletasAtrasadas > 0 ? '#7f1d1d' : '#064e3b',
+                    cor: coletasAtrasadas > 0 ? '#ef4444' : '#10b981',
+                    icon: PackageSearch, valor: totalColetas, pct: pctColetas, label: 'Coletas',
+                    unidade: 'Coleta',
+                    sub: coletasAtrasadas > 0 ? `${coletasAtrasadas} atrasada${coletasAtrasadas > 1 ? 's' : ''}` : null,
+                    loadingExtra: false,
+                  },
+                ];
+
+                const cardsSimples = [
+                  { valor: `${fmtNumBR(totalGeralPeso / 1000, 1, 1)}t`, label: 'Peso Total', icon: Weight, corBg: 'bg-amber-100 dark:bg-amber-900/40', corTexto: 'text-amber-600 dark:text-amber-400' },
+                  { valor: `${fmtNumBR(totalGeralCubagem, 1, 1)} m³`, label: 'Cubagem', icon: Box, corBg: 'bg-teal-100 dark:bg-teal-900/40', corTexto: 'text-teal-600 dark:text-teal-400' },
+                  { valor: totalGeralFrete.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), label: 'Valor de Frete', icon: Wallet, corBg: 'bg-sky-100 dark:bg-sky-900/40', corTexto: 'text-sky-600 dark:text-sky-400' },
+                  { valor: totalGeralMercadoria.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), label: 'Valor de Mercadoria', icon: DollarSign, corBg: 'bg-emerald-100 dark:bg-emerald-900/40', corTexto: 'text-emerald-600 dark:text-emerald-400' },
+                  { valor: totalGeralVol.toLocaleString('pt-BR'), label: 'Volumes', icon: Package, corBg: 'bg-purple-100 dark:bg-purple-900/40', corTexto: 'text-purple-600 dark:text-purple-400' },
+                ];
+
+                return (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {cardsDonut.map((card, index) => {
+                        const Icon = card.icon;
+                        const donutData = [{ value: card.pct }, { value: Math.max(0, 100 - card.pct) }];
+                        return (
+                          <Card key={index} className={card.bgColor}>
+                            <CardContent className="pt-4 pb-3 px-4">
+                              <div className="flex items-center justify-between">
+                                <div className="flex-1 min-w-0">
+                                  <div className={`flex items-center gap-1.5 text-xs font-medium mb-2 ${card.textColor}`}>
+                                    <Icon className="w-3.5 h-3.5" />
+                                    {card.label}
+                                    {card.loadingExtra && <Loader2 className="w-3 h-3 animate-spin opacity-60 ml-1" />}
+                                  </div>
+                                  <div className={`text-2xl font-bold tabular-nums ${card.textColor}`}>{card.pct}%</div>
+                                  <p className={`text-sm mt-0.5 ${card.textColor}`}>{card.valor} {card.unidade}{card.valor !== 1 ? 's' : ''}</p>
+                                  {card.sub && <p className={`text-xs mt-0.5 font-semibold ${card.textColor} opacity-80`}>{card.sub}</p>}
+                                </div>
+                                <div style={{ width: 80, height: 80 }}>
+                                  <PieChart width={80} height={80}>
+                                    <Pie data={donutData} cx={40} cy={40} innerRadius={20} outerRadius={35} startAngle={90} endAngle={-270} dataKey="value" stroke="none" animationBegin={0} animationDuration={800}>
+                                      <Cell fill={card.cor} />
+                                      <Cell fill={theme === 'dark' ? card.emptyColorDark : card.emptyColor} />
+                                    </Pie>
+                                  </PieChart>
+                                </div>
+                              </div>
+                            </CardContent>
+                          </Card>
+                        );
+                      })}
                     </div>
-                  </CardContent>
-                </Card>
-              ))}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                      {cardsSimples.map((card, index) => {
+                        const Icon = card.icon;
+                        return (
+                          <Card key={index} className="dark:bg-slate-900 dark:border-slate-700">
+                            <CardContent className="p-3">
+                              <div className="flex items-center gap-3">
+                                <div className={`p-2 rounded-lg ${card.corBg}`}>
+                                  <Icon className={`w-4 h-4 ${card.corTexto}`} />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="truncate text-xl font-bold text-slate-900 dark:text-slate-100">{card.valor}</p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">{card.label}</p>
+                                </div>
+                              </div>
+                            </CardContent>
+                          </Card>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
           <button
