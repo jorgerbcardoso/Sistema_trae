@@ -15184,6 +15184,29 @@ export function Disponiveis() {
             </TabsContent>
             {!isMTZ && (
               <TabsContent value="carregamentos" className="mt-4 space-y-6">
+          {dados && (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+              {[
+                { label: 'No Armazém', valor: totalGeralArmazem, icon: Warehouse, tone: 'text-indigo-600 dark:text-indigo-300', bg: 'bg-indigo-100 dark:bg-indigo-900/40' },
+                { label: 'Em Trânsito', valor: totalGeralTransito, icon: Truck, tone: 'text-blue-600 dark:text-blue-300', bg: 'bg-blue-100 dark:bg-blue-900/40' },
+                { label: 'Coletas', valor: totalColetas, icon: PackageSearch, tone: 'text-emerald-600 dark:text-emerald-300', bg: 'bg-emerald-100 dark:bg-emerald-900/40' },
+                { label: 'Volumes', valor: totalGeralVol.toLocaleString('pt-BR'), icon: Package, tone: 'text-purple-600 dark:text-purple-300', bg: 'bg-purple-100 dark:bg-purple-900/40' },
+                { label: 'Peso Total', valor: `${fmtNumBR(totalGeralPeso / 1000, 1, 1)}t`, icon: Weight, tone: 'text-amber-600 dark:text-amber-300', bg: 'bg-amber-100 dark:bg-amber-900/40' },
+                { label: 'Cubagem', valor: `${fmtNumBR(totalGeralCubagem, 1, 1)} m³`, icon: Box, tone: 'text-teal-600 dark:text-teal-300', bg: 'bg-teal-100 dark:bg-teal-900/40' },
+                { label: 'Valor de Frete', valor: totalGeralFrete.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), icon: Wallet, tone: 'text-sky-600 dark:text-sky-300', bg: 'bg-sky-100 dark:bg-sky-900/40' },
+              ].map(({ label, valor, icon: Icon, tone, bg }) => (
+                <Card key={label} className="dark:border-slate-700 dark:bg-slate-900">
+                  <CardContent className="flex min-w-0 items-center gap-3 p-3">
+                    <div className={`rounded-lg p-2 ${bg}`}><Icon className={`h-4 w-4 ${tone}`} /></div>
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">{valor}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{label}</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             aria-label="Abrir filtros dos carregamentos disponíveis"
