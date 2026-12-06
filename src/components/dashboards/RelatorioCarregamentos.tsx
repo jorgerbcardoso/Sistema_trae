@@ -599,7 +599,22 @@ export function RelatorioCarregamentos({
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="relative">
+      {loading && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/25 backdrop-blur-sm">
+          <div className="rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center gap-3">
+              <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
+              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Carregando relatório...</div>
+            </div>
+            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Buscando carregamentos.
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className={`flex flex-col gap-4 ${loading ? 'blur-[1px] opacity-70 pointer-events-none select-none' : ''}`}>
 
       <Card className="order-2 dark:bg-slate-900 dark:border-slate-700">
         <CardContent className="p-3">
@@ -1242,6 +1257,7 @@ export function RelatorioCarregamentos({
           ) : null}
         </DialogContent>
       </Dialog>
+      </div>
     </div>
   );
 }
