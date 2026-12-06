@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Area,
   Bar,
   CartesianGrid,
   Cell,
@@ -666,6 +667,12 @@ export function RelatorioCarregamentos({
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">Carregamentos e frete por dia de inclusão</p>
               <ResponsiveContainer width="100%" height="88%">
                 <ComposedChart data={dailyData} margin={{ left: 4, right: 12 }}>
+                  <defs>
+                    <linearGradient id="relatorioFreteGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#10b981" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="dia_label" tick={{ fontSize: 10 }} />
                   <YAxis yAxisId="left" allowDecimals={false} tick={{ fontSize: 10 }} />
@@ -673,7 +680,17 @@ export function RelatorioCarregamentos({
                   <Tooltip contentStyle={tooltipStyle as any} formatter={(value: any, name: any) => name === 'Frete' ? fmtMoney(value) : fmtNum(value)} />
                   <Legend />
                   <Bar yAxisId="left" dataKey="quantidade" name="Carregamentos" fill="#6366f1" radius={[3, 3, 0, 0]} />
-                  <Line yAxisId="right" dataKey="frete" name="Frete" stroke="#10b981" strokeWidth={2} dot={false} />
+                  <Area
+                    type="monotone"
+                    yAxisId="right"
+                    dataKey="frete"
+                    name="Frete"
+                    baseValue={0}
+                    stroke="#10b981"
+                    strokeWidth={2}
+                    fill="url(#relatorioFreteGradient)"
+                    dot={false}
+                  />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -681,12 +698,28 @@ export function RelatorioCarregamentos({
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">Tempo médio de carregamento por dia de inclusão</p>
               <ResponsiveContainer width="100%" height="88%">
                 <ComposedChart data={dailyData} margin={{ left: 4, right: 12 }}>
+                  <defs>
+                    <linearGradient id="relatorioTempoGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="#f59e0b" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="dia_label" tick={{ fontSize: 10 }} />
                   <YAxis allowDecimals tick={{ fontSize: 10 }} />
                   <Tooltip contentStyle={tooltipStyle as any} formatter={(value: any) => `${fmtNum(value, 1)} h`} />
                   <Legend />
-                  <Line dataKey="tempo_medio_horas" name="Tempo médio" stroke="#f59e0b" strokeWidth={2} dot={{ r: 2 }} connectNulls />
+                  <Area
+                    type="monotone"
+                    dataKey="tempo_medio_horas"
+                    name="Tempo médio"
+                    baseValue={0}
+                    stroke="#f59e0b"
+                    strokeWidth={2}
+                    fill="url(#relatorioTempoGradient)"
+                    dot={{ r: 2 }}
+                    connectNulls
+                  />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>

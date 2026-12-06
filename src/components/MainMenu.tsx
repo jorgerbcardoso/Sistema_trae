@@ -316,25 +316,27 @@ export function MainMenu() {
     }
 
     if (item.code === 'dashboard_disponiveis') {
-      const unidadeAtual = user?.unidade_atual || user?.unidade || '';
-      if (!unidadeAtual || unidadeAtual === 'MTZ') {
-        toast.error('Acesso não permitido para a unidade MTZ.', {
-          description: 'Troque para uma unidade específica antes de acessar este painel.'
+      const unidadeAtual = String(user?.unidade_atual || user?.unidade || '').trim().toUpperCase();
+      if (!unidadeAtual) {
+        toast.error('Unidade do usuário não identificada.', {
+          description: 'Selecione uma unidade para acessar este painel.'
         });
         return;
       }
-      try {
-        const res = await apiFetch(
-          `${ENVIRONMENT.apiBaseUrl}/dashboards/disponiveis/check_unidade_carregamento.php`,
-          { method: 'POST', body: JSON.stringify({ sigla: unidadeAtual }) },
-          true
-        );
-        if (res.success && res.efetua_carregamento === false) {
-          toast.error('Unidade não configurada para efetuar carregamentos no CADASTRO DE UNIDADES.');
-          return;
+      if (unidadeAtual !== 'MTZ') {
+        try {
+          const res = await apiFetch(
+            `${ENVIRONMENT.apiBaseUrl}/dashboards/disponiveis/check_unidade_carregamento.php`,
+            { method: 'POST', body: JSON.stringify({ sigla: unidadeAtual }) },
+            true
+          );
+          if (res.success && res.efetua_carregamento === false) {
+            toast.error('Unidade não configurada para efetuar carregamentos no CADASTRO DE UNIDADES.');
+            return;
+          }
+        } catch (error) {
+          console.error('Erro ao verificar permissão de carregamento:', error);
         }
-      } catch (error) {
-        console.error('Erro ao verificar permissão de carregamento:', error);
       }
     }
 
