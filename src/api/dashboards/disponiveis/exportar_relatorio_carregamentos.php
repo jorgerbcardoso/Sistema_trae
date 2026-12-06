@@ -148,45 +148,151 @@ $headers = [
     'Frete Disponível (R$)', 'Vlr NF (R$)', 'Vlr Frete (R$)',
     'Volumes', 'CT-es', 'Ordem Impressa', 'Tempo (h)',
 ];
-$lastCol = 'S';
-$sheet->mergeCells('A1:R1');
-$sheet->setCellValue('A1', 'RELATÓRIO DE CARREGAMENTOS');
-$sheet->mergeCells('A2:R2');
-$sheet->setCellValue('A2', 'Inclusão: ' . $inclusaoDe->format('d/m/Y') . ' a ' . $inclusaoAte->format('d/m/Y'));
-$sheet->mergeCells('A3:R3');
+$widths = [10, 17, 13, 14, 16, 19, 19, 28, 28, 16, 19, 15, 22, 17, 18, 12, 10, 16, 16];
+$lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
+$lastColIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($lastCol);
+$headerRightCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($lastColIndex - 1);
+$columnWidthsPx = array_map(static fn($width) => (int)round(($width * 7) + 5), $widths);
+foreach ($widths as $index => $width) {
+    $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1);
+    $sheet->getColumnDimension($column)->setWidth($width);
+}
+
+$sheet->mergeCells("C1:{$headerRightCol}2");
+$sheet->setCellValue('C1', 'RELATÓRIO DE CARREGAMENTOS');
+$sheet->mergeCells("C3:{$headerRightCol}3");
+$sheet->setCellValue('C3', 'Sistema de Gestão');
+$sheet->mergeCells("C4:{$headerRightCol}4");
+$sheet->setCellValue('C4', 'Inclusão: ' . $inclusaoDe->format('d/m/Y') . ' a ' . $inclusaoAte->format('d/m/Y'));
+$sheet->mergeCells("C5:{$headerRightCol}5");
 $sheet->setCellValue(
-    'A3',
+    'C5',
     'Finalização: ' . ($finalizacaoDe && $finalizacaoAte
         ? $finalizacaoDe->format('d/m/Y') . ' a ' . $finalizacaoAte->format('d/m/Y')
         : 'Todos')
 );
-$sheet->setCellValue('A4', 'Gerado em: ' . date('d/m/Y H:i'));
-$sheet->getRowDimension(1)->setRowHeight(26);
-$sheet->getStyle('A1')->applyFromArray([
-    'font' => ['bold' => true, 'size' => 16, 'color' => ['rgb' => 'FFFFFF']],
-    'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1F4E79']],
-    'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
+$sheet->mergeCells("C6:{$headerRightCol}6");
+$sheet->setCellValue('C6', 'Gerado em: ' . date('d/m/Y H:i'));
+$sheet->getRowDimension(1)->setRowHeight(24);
+$sheet->getRowDimension(2)->setRowHeight(18);
+$sheet->getRowDimension(3)->setRowHeight(16);
+$sheet->getRowDimension(4)->setRowHeight(18);
+$sheet->getRowDimension(5)->setRowHeight(18);
+$sheet->getRowDimension(6)->setRowHeight(18);
+$sheet->getStyle("C1:{$headerRightCol}2")->applyFromArray([
+    'font' => ['bold' => true, 'size' => 14, 'color' => ['rgb' => '000000']],
+    'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
 ]);
-$sheet->getStyle('A2:R4')->getFont()->getColor()->setRGB('475569');
+$sheet->getStyle("C3:{$headerRightCol}6")->applyFromArray([
+    'font' => ['size' => 9, 'color' => ['rgb' => '475569']],
+    'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
+]);
 
 $exportStage = 'logo';
-$logoUrl = 'https://webpresto.com.br/images/logo_rel.png';
-$logoContext = stream_context_create(['http' => ['timeout' => 2]]);
-$logoData = @file_get_contents($logoUrl, false, $logoContext);
-if ($logoData !== false) {
-    $tmpLogo = tempnam(sys_get_temp_dir(), 'presto_relatorio_');
-    if ($tmpLogo !== false) {
-        file_put_contents($tmpLogo, $logoData);
-        $drawing = new Drawing();
-        $drawing->setName('Logo Presto');
-        $drawing->setPath($tmpLogo);
-        $drawing->setHeight(50);
-        $drawing->setCoordinates($lastCol . '1');
-        $drawing->setWorksheet($sheet);
+$logoPrestoUrl = 'https://webpresto.com.br/images/logo_rel.png';
+$logoEmpresaUrl = '';
+try {
+    $resLogoEmpresa = sql(
+        "SELECT COALESCE(logo_light, '') AS logo_light
+         FROM domains
+         WHERE UPPER(domain) = UPPER($1)
+         LIMIT 1",
+        [$domain],
+        $conn
+    );
+    if ($resLogoEmpresa && pg_num_rows($resLogoEmpresa) > 0) {
+        $rowLogoEmpresa = pg_fetch_assoc($resLogoEmpresa);
+        $logoEmpresaUrl = trim((string)($rowLogoEmpresa['logo_light'] ?? ''));
     }
+} catch (Throwable $e) {
+    error_log('[exportar_relatorio_carregamentos][logo_empresa] ' . $e->getMessage());
+}
+if ($logoEmpresaUrl !== '' && stripos($logoEmpresaUrl, 'http') !== 0) {
+    $host = $_SERVER['HTTP_HOST'] ?? 'webpresto.com.br';
+    $logoEmpresaUrl = "https://{$host}/" . ltrim($logoEmpresaUrl, '/');
+}
+$logoEmpresaPath = strtolower((string)(parse_url($logoEmpresaUrl, PHP_URL_PATH) ?: $logoEmpresaUrl));
+$logoPrestoPath = strtolower((string)(parse_url($logoPrestoUrl, PHP_URL_PATH) ?: $logoPrestoUrl));
+if ($logoEmpresaPath === $logoPrestoPath || basename($logoEmpresaPath) === 'logo_rel.png') {
+    $logoEmpresaUrl = '';
+}
+if ($domain === 'ACV' && $logoEmpresaUrl === '') {
+    $logoEmpresaUrl = 'https://www.webpresto.com.br/images/logos_clientes/aceville.png';
 }
 
-$headerRow = 6;
+$logoTempFiles = [];
+$attachHeaderLogo = static function (
+    string $url,
+    string $name,
+    string $coordinate,
+    int $height,
+    int $offsetX,
+    int $offsetY,
+    bool $alignToLastColumn = false
+) use ($sheet, $columnWidthsPx, &$logoTempFiles): void {
+    $logoContext = stream_context_create(['http' => ['timeout' => 2]]);
+    $imageData = @file_get_contents($url, false, $logoContext);
+    if (!is_string($imageData) || $imageData === '') return;
+
+    $imageInfo = @getimagesizefromstring($imageData);
+    if (!is_array($imageInfo) || empty($imageInfo[0]) || empty($imageInfo[1])) return;
+    switch ((int)($imageInfo[2] ?? 0)) {
+        case IMAGETYPE_JPEG:
+            $extension = '.jpg';
+            break;
+        case IMAGETYPE_GIF:
+            $extension = '.gif';
+            break;
+        case IMAGETYPE_PNG:
+            $extension = '.png';
+            break;
+        default:
+            return;
+    }
+
+    $tmpBase = tempnam(sys_get_temp_dir(), 'presto_relatorio_logo_');
+    if ($tmpBase === false) return;
+    $tmpImage = $tmpBase . $extension;
+    @unlink($tmpBase);
+    if (@file_put_contents($tmpImage, $imageData) === false) return;
+
+    try {
+        $drawing = new Drawing();
+        $drawing->setName($name);
+        $drawing->setPath($tmpImage);
+        $drawing->setHeight($height);
+        if ($alignToLastColumn) {
+            $naturalWidthPx = ((int)$imageInfo[0] * $height) / (int)$imageInfo[1];
+            $targetLeftPx = max(0, (int)round(array_sum($columnWidthsPx) - $naturalWidthPx));
+            $columnStartPx = 0;
+            foreach ($columnWidthsPx as $index => $columnWidthPx) {
+                if ($targetLeftPx < $columnStartPx + $columnWidthPx || $index === count($columnWidthsPx) - 1) {
+                    $coordinate = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1) . '1';
+                    $offsetX = max(0, $targetLeftPx - $columnStartPx);
+                    break;
+                }
+                $columnStartPx += $columnWidthPx;
+            }
+        }
+        $drawing->setCoordinates($coordinate);
+        $drawing->setOffsetX($offsetX);
+        $drawing->setOffsetY($offsetY);
+        $drawing->setWorksheet($sheet);
+        $logoTempFiles[] = $tmpImage;
+    } catch (Throwable $e) {
+        @unlink($tmpImage);
+        error_log('[exportar_relatorio_carregamentos][logo] ' . $e->getMessage());
+    }
+};
+
+if ($logoEmpresaUrl !== '') {
+    $attachHeaderLogo($logoEmpresaUrl, 'Logo da transportadora', 'A1', 52, 8, 6);
+}
+if ($domain !== 'ACV') {
+    $attachHeaderLogo($logoPrestoUrl, 'Logo Presto', $lastCol . '1', 50, 0, 3, true);
+}
+
+$headerRow = 8;
 $sheet->fromArray($headers, null, "A{$headerRow}");
 $sheet->getStyle("A{$headerRow}:{$lastCol}{$headerRow}")->applyFromArray([
     'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
@@ -269,14 +375,8 @@ $sheet->getStyle("M" . ($headerRow + 1) . ":O{$totalRow}")->getNumberFormat()->s
 $sheet->getStyle("S" . ($headerRow + 1) . ":S{$dataEnd}")->getNumberFormat()->setFormatCode('#,##0.00');
 $sheet->getStyle("J" . ($headerRow + 1) . ":S{$totalRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
 $sheet->setAutoFilter("A{$headerRow}:{$lastCol}{$dataEnd}");
-$sheet->freezePane('A7');
-
-$widths = [10, 17, 13, 14, 16, 19, 19, 28, 28, 16, 19, 15, 22, 17, 18, 12, 10, 16, 13];
-foreach ($widths as $index => $width) {
-    $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1);
-    $sheet->getColumnDimension($column)->setWidth($width);
-}
-$sheet->getStyle("A7:{$lastCol}{$dataEnd}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+$sheet->freezePane('A' . ($headerRow + 1));
+$sheet->getStyle('A' . ($headerRow + 1) . ":{$lastCol}{$dataEnd}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
 
 if (ob_get_length()) ob_end_clean();
 header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -285,4 +385,7 @@ header('Cache-Control: max-age=0');
 $writer = new Xlsx($spreadsheet);
 $exportStage = 'gravacao';
 $writer->save('php://output');
+foreach ($logoTempFiles as $tmpLogoFile) {
+    @unlink($tmpLogoFile);
+}
 exit;

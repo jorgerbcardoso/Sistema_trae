@@ -79,6 +79,13 @@ PADRÕES DE CÓDIGO CRÍTICOS:
    - Gráfico de Área (AreaChart): usar gradiente vertical com `<defs><linearGradient>` do recharts, opacidade de 0.35 no topo e 0 na base.
    - Gráfico de Barras horizontais (Top N): usar gradiente horizontal (`x1="0" x2="1" y1="0" y2="0"`) com duas cores complementares.
 
+3.1. CABEÇALHO PADRÃO PARA PLANILHAS EXCEL (XLSX):
+   - Usar como referência o cabeçalho da Ordem de Carregamento: logo da empresa/transportadora à esquerda, título preto sem fundo colorido ao centro e logo Presto à direita.
+   - A logo da empresa deve vir de `domains.logo_light` e nunca deve ser a logo Presto duplicada. Se não houver logo própria, manter o espaço vazio.
+   - Centralizar o título entre as áreas reservadas às logos e exibir `Sistema de Gestão` logo abaixo do título; metadados do relatório ficam nas linhas seguintes, sem sobrepor as imagens.
+   - A logo Presto deve ter 50px de altura e ficar alinhada à direita do último campo de dados, usando a última coluna dinamicamente.
+   - Para o domínio ACV, não exibir a logo Presto em nenhuma posição; usar a logo própria da empresa conforme as regras de logotipos.
+
 4. CORES PADRÃO DO SISTEMA:
    - Botão de ação principal (Aplicar, Salvar, etc.): usar `bg-indigo-600 hover:bg-indigo-700`
    - Ícone de loading (Loader2): usar `text-slate-400` sem cor específica forte
