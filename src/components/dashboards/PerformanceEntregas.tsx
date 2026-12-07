@@ -21,6 +21,7 @@ import { useTheme } from '../ThemeProvider';
 import { DashboardLayout } from '../layouts/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Button } from '../ui/button';
+import { Badge } from '../ui/badge';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
@@ -167,6 +168,7 @@ export function PerformanceEntregas() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(false);
+  const [ultimaAtualizacao, setUltimaAtualizacao] = useState<string | null>(null);
 
   const unidadeAtual = (user?.unidade_atual || user?.unidade || '').toUpperCase();
   const isMTZ = unidadeAtual === 'MTZ';
@@ -223,6 +225,17 @@ export function PerformanceEntregas() {
     const n = typeof v === 'number' ? v : Number(v);
     if (Number.isNaN(n)) return '—';
     return n.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' kg';
+  };
+
+  // Formata a data/hora da última atualização vinda do banco (YYYY-MM-DD HH:MM:SS)
+  const fmtUltimaAtualizacao = (raw?: string | null) => {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    const [datePart, timePart = ''] = s.split(/[ T]/);
+    const [y, m, d] = datePart.split('-');
+    if (!y || !m || !d) return s;
+    const hm = timePart.slice(0, 5);
+    return `${d}/${m}/${y}${hm ? ' ' + hm : ''}`;
   };
 
   const fmtDateISOToBR2y = (iso?: string) => {
@@ -629,6 +642,7 @@ export function PerformanceEntregas() {
     try {
       const cardsData = await getPerformanceCards(filters as ServiceFilters);
       setDeliveryGroups(cardsData.deliveryGroups || []);
+      setUltimaAtualizacao(cardsData.ultimaAtualizacaoOcorrencias ?? null);
 
       const evolucaoData = await getPerformanceEvolucao(filters as ServiceFilters, evolucaoPeriodo);
       setPerformanceData(evolucaoData.performanceData || []);
@@ -716,6 +730,17 @@ export function PerformanceEntregas() {
   // ✅ Construir headerActions com período e filtros
   const headerActions = (
     <div className="flex items-center gap-2 md:gap-4">
+      {/* Última atualização dos dados */}
+      {ultimaAtualizacao && (
+        <Badge
+          variant="outline"
+          className="gap-1.5 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 font-normal [&>svg]:size-3.5 print:hidden"
+        >
+          <Clock />
+          <span>Atualizado em {fmtUltimaAtualizacao(ultimaAtualizacao)}</span>
+        </Badge>
+      )}
+
       {/* Exibição do Período */}
       <div className="text-right print:block">
         <p className="text-slate-500 dark:text-slate-400 text-xs md:text-sm hidden md:block">Período</p>

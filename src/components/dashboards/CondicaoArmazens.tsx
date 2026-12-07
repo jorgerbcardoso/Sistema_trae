@@ -141,6 +141,18 @@ type ApiResponse = {
   unitStats?: UnitStats[];
   unitMotivos?: UnitMotivo[];
   unitTopOcorrencias?: UnitTopOcorrencia[];
+  ultimaAtualizacaoOcorrencias?: string | null;
+};
+
+// Formata a data/hora da última atualização vinda do banco (YYYY-MM-DD HH:MM:SS)
+const formatUltimaAtualizacao = (raw?: string | null): string => {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  const [datePart, timePart = ''] = s.split(/[ T]/);
+  const [y, m, d] = datePart.split('-');
+  if (!y || !m || !d) return s;
+  const hm = timePart.slice(0, 5);
+  return `${d}/${m}/${y}${hm ? ' ' + hm : ''}`;
 };
 
 const TIPOS_OCOR: Record<string, { label: string; badge: string; tone: 'slate' | 'amber' | 'red' | 'orange' | 'emerald' | 'violet' }> = {
@@ -391,8 +403,7 @@ export function CondicaoArmazens() {
       setUnitStats(data.unitStats ?? []);
       setUnitMotivos(data.unitMotivos ?? []);
       setUnitTopOcorrencias(data.unitTopOcorrencias ?? []);
-      const dt = new Date();
-      setUltimaAtualizacao(dt.toLocaleString('pt-BR'));
+      setUltimaAtualizacao(formatUltimaAtualizacao(data.ultimaAtualizacaoOcorrencias));
     } catch (e: any) {
       const msg = e?.message || 'Erro ao carregar dados';
       setErro(msg);
@@ -1058,10 +1069,13 @@ export function CondicaoArmazens() {
       headerActions={
         <div className="flex items-center gap-3">
           {ultimaAtualizacao && (
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-              <Clock className="w-3.5 h-3.5" />
+            <Badge
+              variant="outline"
+              className="gap-1.5 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 font-normal [&>svg]:size-3.5"
+            >
+              <Clock />
               <span>Atualizado em {ultimaAtualizacao}</span>
-            </div>
+            </Badge>
           )}
 
           <Dialog open={showFilters} onOpenChange={setShowFilters}>

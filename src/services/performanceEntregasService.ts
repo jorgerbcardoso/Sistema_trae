@@ -71,7 +71,7 @@ export interface DayData {
 /**
  * Buscar dados dos cards de performance
  */
-export async function getPerformanceCards(filters: PerformanceFilters): Promise<{ deliveryGroups: DeliveryGroup[] }> {
+export async function getPerformanceCards(filters: PerformanceFilters): Promise<{ deliveryGroups: DeliveryGroup[]; ultimaAtualizacaoOcorrencias: string | null }> {
   const token = getAuthToken();
   
   // ✅ apiFetch já processa o JSON e intercepta toasts automaticamente
@@ -148,7 +148,10 @@ export async function getPerformanceCards(filters: PerformanceFilters): Promise<
     ...colorSchemes[index]
   }));
   
-  return { deliveryGroups: groupsWithColors };
+  return {
+    deliveryGroups: groupsWithColors,
+    ultimaAtualizacaoOcorrencias: result.data?.ultimaAtualizacaoOcorrencias ?? null
+  };
 }
 
 /**

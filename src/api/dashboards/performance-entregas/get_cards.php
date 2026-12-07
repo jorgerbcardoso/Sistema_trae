@@ -233,10 +233,21 @@ $deliveryGroups = [
     ]
 ];
 
+$ultimaAtualizacaoOcorrencias = null;
+try {
+    $resUlt = sql("SELECT MAX(data_inclusao + hora_inclusao) AS ult FROM {$domain}_cte_ocorrencia", [], $conn);
+    $rowUlt = $resUlt ? pg_fetch_assoc($resUlt) : null;
+    if ($rowUlt && !empty($rowUlt['ult'])) {
+        $ultimaAtualizacaoOcorrencias = (string)$rowUlt['ult'];
+    }
+} catch (Exception $e) {
+}
+
 respondJson([
     'success' => true,
     'data' => [
-        'deliveryGroups' => $deliveryGroups
+        'deliveryGroups' => $deliveryGroups,
+        'ultimaAtualizacaoOcorrencias' => $ultimaAtualizacaoOcorrencias
     ]
 ]);
 
