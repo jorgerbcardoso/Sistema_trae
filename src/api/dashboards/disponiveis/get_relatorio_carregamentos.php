@@ -193,21 +193,12 @@ if ($filters['tempo_min'] !== '' && $filters['tempo_max'] !== '' && $filters['te
 $built = relatorio_carregamentos_build_query($conn, $domain, $filters);
 $baseSql = $built['sql'];
 $params = $built['params'];
-$page = max(1, (int)($input['pagina'] ?? 1));
-$pageSize = 50;
-$offset = ($page - 1) * $pageSize;
-$sort = relatorio_carregamentos_sort_sql(
-    (string)($input['ordenar_por'] ?? 'inclusao'),
-    (string)($input['direcao'] ?? 'desc')
-);
+// Ordenação padrão no backend; o cliente faz paginação e reordenação localmente.
+$sort = relatorio_carregamentos_sort_sql('inclusao', 'desc');
 $queryParams = $params;
-$queryParams[] = $pageSize;
-$limitPlaceholder = '$' . count($queryParams);
-$queryParams[] = $offset;
-$offsetPlaceholder = '$' . count($queryParams);
 
 // Materializa o conjunto filtrado uma vez para reaproveitá-lo nos totais,
-// gráficos e registros paginados, evitando três execuções da mesma consulta-base.
+// gráficos e registros (todos os registros são retornados para paginação no cliente).
 $resReport = sql(
     "WITH report_data AS ({$baseSql}),
      summary_data AS (
@@ -247,10 +238,9 @@ $resReport = sql(
          FROM report_data
          GROUP BY inclusao::date
      ),
-     page_data AS (
+     all_data AS (
          SELECT * FROM report_data
          ORDER BY {$sort}
-         LIMIT {$limitPlaceholder} OFFSET {$offsetPlaceholder}
      )
      SELECT
         (SELECT row_to_json(s)::text FROM summary_data s) AS summary_json,
@@ -273,7 +263,7 @@ $resReport = sql(
                 FROM dia_data
             ), '[]'::jsonb)
         )::text AS charts_json,
-        COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY {$sort}) FROM page_data p), '[]'::jsonb)::text AS rows_json
+        COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY {$sort}) FROM all_data a), '[]'::jsonb)::text AS rows_json
     ",
     $queryParams,
     $conn
@@ -296,8 +286,5 @@ respondJson([
     'rows' => $rows,
     'summary' => $summary,
     'charts' => $charts,
-    'page' => $page,
-    'page_size' => $pageSize,
-    'pages' => max(1, (int)ceil(((int)($summary['total'] ?? 0)) / $pageSize)),
     'filters' => $filters,
 ]);

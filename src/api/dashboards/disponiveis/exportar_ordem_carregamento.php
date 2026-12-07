@@ -129,6 +129,7 @@ $dadosCap = [
     'doca' => '',
     'veiculo_tipo' => '',
     'veiculo_cubagem' => '',
+    'vinculo' => '',
     'tp_carregamento' => '',
     'data_impressao' => null,
     'hora_impressa' => null,
@@ -226,7 +227,7 @@ if ($dadosCap['cpf_motorista'] !== '' && $dadosCap['motorista_nome'] === '') {
 if ($dadosCap['placa_definitiva'] !== '') {
     try {
         $resV = sql(
-            "SELECT tipo, capacidade_m3
+            "SELECT tipo, capacidade_m3, tp_propriedade
              FROM {$domain}_veiculo
              WHERE UPPER(placa) = UPPER($1)
              LIMIT 1",
@@ -238,6 +239,9 @@ if ($dadosCap['placa_definitiva'] !== '') {
             $dadosCap['veiculo_tipo'] = strtoupper(trim((string)($rv['tipo'] ?? '')));
             $capM3 = trim((string)($rv['capacidade_m3'] ?? ''));
             $dadosCap['veiculo_cubagem'] = $capM3;
+            $tpProp = strtoupper(trim((string)($rv['tp_propriedade'] ?? '')));
+            $mapaVinculo = ['A' => 'AGREGADO', 'T' => 'TERCEIRO', 'F' => 'FROTA'];
+            $dadosCap['vinculo'] = $mapaVinculo[$tpProp] ?? '';
         }
     } catch (Exception $e) {}
 }
@@ -773,7 +777,7 @@ $sheet->setCellValue('C11', $dadosCap['placa_carreta']);
 $sheet->setCellValue('E11', $dadosCap['veiculo_tipo']);
 $sheet->setCellValue('G11', $dadosCap['veiculo_cubagem']);
 $sheet->setCellValue('I11', $dadosCap['qtde_pallets'] > 0 ? (int)$dadosCap['qtde_pallets'] : '');
-$sheet->setCellValue('K11', '');
+$sheet->setCellValue('K11', $dadosCap['vinculo']);
 $sheet->getStyle('A11:L11')->applyFromArray($styleValue);
 
 $sheet->getStyle('A7:L11')->applyFromArray($styleGrid);

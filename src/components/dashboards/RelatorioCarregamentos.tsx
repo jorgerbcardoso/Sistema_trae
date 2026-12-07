@@ -131,7 +131,7 @@ const dataISO = (date: Date) => {
 const periodoPadrao = () => {
   const hoje = new Date();
   const inicio = new Date(hoje);
-  inicio.setDate(inicio.getDate() - 29);
+  inicio.setDate(inicio.getDate() - 6);
   return { inclusao_de: dataISO(inicio), inclusao_ate: dataISO(hoje) };
 };
 
@@ -167,6 +167,20 @@ const fmtCompactMoney = (value: unknown) => {
 };
 
 const fmtTons = (value: unknown) => `${fmtNum((Number(value) || 0) / 1000, 2)} t`;
+
+// Converte horas decimais em dias, horas e minutos (ex: 32,4h -> "1 d 8 h 24 min")
+const formatTempoHoras = (hours: unknown): string => {
+  const totalMin = Math.round((Number(hours) || 0) * 60);
+  if (totalMin <= 0) return '0 min';
+  const dias = Math.floor(totalMin / 1440);
+  const horas = Math.floor((totalMin % 1440) / 60);
+  const minutos = totalMin % 60;
+  const parts: string[] = [];
+  if (dias > 0) parts.push(`${dias} d`);
+  if (horas > 0) parts.push(`${horas} h`);
+  if (minutos > 0) parts.push(`${minutos} min`);
+  return parts.join(' ') || '0 min';
+};
 
 const fmtDateTime = (dateValue: string, timeValue = '') => {
   const raw = String(dateValue ?? '').trim();
@@ -220,7 +234,6 @@ export function RelatorioCarregamentos({
   const [summary, setSummary] = useState<ResumoRelatorio | null>(null);
   const [charts, setCharts] = useState<{ status: any[]; tipo: any[]; dias: any[] }>({ status: [], tipo: [], dias: [] });
   const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
   const [sort, setSort] = useState('inclusao');
   const [direction, setDirection] = useState<'asc' | 'desc'>('desc');
   const [detail, setDetail] = useState<LinhaRelatorio | null>(null);
@@ -303,9 +316,6 @@ export function RelatorioCarregamentos({
           body: JSON.stringify({
             ...filters,
             cnpj_proprietario: filters.cnpj_proprietario,
-            pagina: page,
-            ordenar_por: sort,
-            direcao: direction,
           }),
         },
         true,
@@ -320,7 +330,7 @@ export function RelatorioCarregamentos({
       setRows(Array.isArray(result.rows) ? result.rows : []);
       setSummary(result.summary ?? null);
       setCharts(result.charts ?? { status: [], tipo: [], dias: [] });
-      setPages(Math.max(1, Number(result.pages) || 1));
+      setPage(1);
     } catch (error: any) {
       if (currentRequest !== requestId.current) return;
       toast.error(error?.message || 'Não foi possível carregar o relatório.');
@@ -329,11 +339,44 @@ export function RelatorioCarregamentos({
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [direction, filters, page, sort]);
+  }, [filters]);
 
   useEffect(() => {
     void loadReport();
   }, [loadReport]);
+
+  // Ordenação e paginação feitas no cliente (todos os registros já estão carregados)
+  const pageSize = 50;
+  const sortedRows = useMemo(() => {
+    const arr = [...rows];
+    arr.sort((a, b) => {
+      let av: any = (a as any)[sort];
+      let bv: any = (b as any)[sort];
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      if (typeof av === 'number' && typeof bv === 'number') {
+        return direction === 'asc' ? av - bv : bv - av;
+      }
+      av = String(av);
+      bv = String(bv);
+      return direction === 'asc'
+        ? av.localeCompare(bv, 'pt-BR')
+        : bv.localeCompare(av, 'pt-BR');
+    });
+    return arr;
+  }, [rows, sort, direction]);
+
+  const pages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
+  const pagedRows = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return sortedRows.slice(start, start + pageSize);
+  }, [sortedRows, page]);
+
+  // Garante que a página atual não ultrapasse o total de páginas
+  useEffect(() => {
+    if (page > pages) setPage(pages);
+  }, [page, pages]);
 
   const activeFilterLabels = useMemo(() => {
     const labels = [
@@ -412,7 +455,10 @@ export function RelatorioCarregamentos({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify(filters),
+          body: JSON.stringify({
+            ...filters,
+            rows: sortedRows,
+          }),
         },
       );
       if (!response.ok) {
@@ -956,9 +1002,9 @@ export function RelatorioCarregamentos({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {rows.length === 0 && !loading ? (
+                {pagedRows.length === 0 && !loading ? (
                   <tr><td colSpan={isMtz ? 14 : 13} className="px-3 py-8 text-center text-slate-500">Nenhum carregamento encontrado para os filtros.</td></tr>
-                ) : rows.map((row) => {
+                ) : pagedRows.map((row) => {
                   const key = `${row.unidade}|${row.seq_carregamento}`;
                   return (
                     <tr key={key} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
@@ -967,7 +1013,7 @@ export function RelatorioCarregamentos({
                       <td className="px-2 py-2 font-mono font-semibold">{row.placa || '—'}</td>
                       <td className="px-2 py-2 whitespace-nowrap">{fmtDateTime(row.inclusao)}</td>
                       <td className="px-2 py-2 whitespace-nowrap">{fmtDateTime(row.finalizacao, row.hora_finalizacao)}</td>
-                      <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">{fmtNum(row.tempo_horas, 1)} h</td>
+                      <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">{formatTempoHoras(row.tempo_horas)}</td>
                       <td className="px-2 py-2 max-w-[200px] truncate" title={row.destinos}>{row.destinos || '—'}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{fmtNum(row.peso_real, 2)}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{fmtNum(row.peso_calc, 2)}</td>
@@ -1105,7 +1151,7 @@ export function RelatorioCarregamentos({
                     ['Valor frete', fmtMoney(detail.vlr_frete)],
                     ['Volumes', fmtNum(detail.volumes)],
                     ['CT-es', fmtNum(detail.total_ctes)],
-                    ['Tempo', `${fmtNum(detail.tempo_horas, 2)} h`],
+                    ['Tempo', formatTempoHoras(detail.tempo_horas)],
                     ['Proprietário', detail.proprietario || '—'],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2">

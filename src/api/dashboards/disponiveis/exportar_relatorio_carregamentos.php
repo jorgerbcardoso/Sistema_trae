@@ -123,17 +123,32 @@ if ($filters['tempo_min'] !== '' && $filters['tempo_max'] !== '' && $filters['te
 
 $exportStage = 'consulta';
 $conn = connect();
-$built = relatorio_carregamentos_build_query($conn, $domain, $filters);
-$res = sql(
-    "SELECT * FROM ({$built['sql']}) r
-     ORDER BY " . relatorio_carregamentos_sort_sql('inclusao', 'desc'),
-    $built['params'],
-    $conn
-);
-if (!$res) {
-    $sqlError = $conn ? pg_last_error($conn) : 'Conexão com o banco indisponível.';
-    error_log('[exportar_relatorio_carregamentos][consulta] ' . $sqlError);
-    respondJson(['success' => false, 'message' => 'Erro ao consultar carregamentos para exportação.']);
+
+// Se os registros já vieram do frontend (tela), reaproveita-os e evita nova consulta ao banco.
+$providedRows = $input['rows'] ?? null;
+$rowsData = [];
+if (is_array($providedRows)) {
+    foreach ($providedRows as $r) {
+        if (is_array($r) || is_object($r)) {
+            $rowsData[] = (array)$r;
+        }
+    }
+} else {
+    $built = relatorio_carregamentos_build_query($conn, $domain, $filters);
+    $res = sql(
+        "SELECT * FROM ({$built['sql']}) r
+         ORDER BY " . relatorio_carregamentos_sort_sql('inclusao', 'desc'),
+        $built['params'],
+        $conn
+    );
+    if (!$res) {
+        $sqlError = $conn ? pg_last_error($conn) : 'Conexão com o banco indisponível.';
+        error_log('[exportar_relatorio_carregamentos][consulta] ' . $sqlError);
+        respondJson(['success' => false, 'message' => 'Erro ao consultar carregamentos para exportação.']);
+    }
+    while ($row = pg_fetch_assoc($res)) {
+        $rowsData[] = $row;
+    }
 }
 
 $exportStage = 'montagem';
@@ -320,7 +335,7 @@ $formatDate = static function ($date, $time = ''): string {
 $rowIndex = $headerRow + 1;
 $totals = ['peso_real' => 0, 'peso_calc' => 0, 'cubagem' => 0, 'frete_disponivel' => 0, 'vlr_merc' => 0, 'vlr_frete' => 0, 'volumes' => 0, 'total_ctes' => 0];
 $exportStage = 'preenchimento';
-while ($item = pg_fetch_assoc($res)) {
+foreach ($rowsData as $item) {
     $type = strtoupper(trim((string)($item['tipo_carregamento'] ?? '')));
     $values = [
         $item['unidade'] ?? '',
