@@ -206,7 +206,17 @@ const ymToMesCompParam = (ym: string) => {
 const moedaToNumber = (v: string) => {
   const s = (v ?? '').toString().trim();
   if (!s) return 0;
-  const n = parseFloat(s.replace(/\./g, '').replace(',', '.'));
+  const cleaned = s.replace(/[^\d,.\-]/g, '');
+  if (!cleaned) return 0;
+  let normalized = cleaned;
+  if (cleaned.includes(',')) {
+    // Formato brasileiro: ponto é milhar, vírgula é decimal
+    normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if ((cleaned.match(/\./g) || []).length > 1) {
+    // Dois ou mais pontos: separadores de milhar brasileiros
+    normalized = cleaned.replace(/\./g, '');
+  }
+  const n = parseFloat(normalized);
   return Number.isFinite(n) ? n : 0;
 };
 

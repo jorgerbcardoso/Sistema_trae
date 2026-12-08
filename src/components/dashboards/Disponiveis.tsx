@@ -2351,53 +2351,42 @@ function ModalCriarCarregamento({
   );
 }
 
-function parsePeso(s: any): number {
+// Converte um valor vindo do backend/SSW para número.
+//  - number     : valor já normalizado pelo backend (ex.: 431.808)
+//  - "1.234,56" : formato brasileiro (ponto = milhar, vírgula = decimal)
+//  - "1234.56"  : valor já normalizado em texto (ponto = decimal)
+function parseNumeroFlex(s: any): number {
+  if (typeof s === 'number') return Number.isFinite(s) ? s : 0;
   const raw = String(s ?? '').trim();
   if (!raw) return 0;
-  const cleaned = raw.replace(/[^\d,.\-]/g, '');
+  const neg = raw.includes('-');
+  const cleaned = raw.replace(/[^\d,.]/g, '');
   if (!cleaned) return 0;
-  const hasComma = cleaned.includes(',');
-  const hasDot = cleaned.includes('.');
-  const normalized = hasComma
-    ? cleaned.replace(/\./g, '').replace(',', '.')
-    : (hasDot && /^\-?\d{1,3}(\.\d{3})+$/.test(cleaned))
-      ? cleaned.replace(/\./g, '')
-      : cleaned;
-  return parseFloat(normalized) || 0;
+  let normalized: string;
+  if (cleaned.includes(',')) {
+    // Formato brasileiro: remove o separador de milhar e converte a vírgula em decimal
+    normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  } else {
+    // Sem vírgula: o ponto é decimal (valores já normalizados pelo backend).
+    // Dois ou mais pontos indicam separador de milhar brasileiro.
+    const dots = (cleaned.match(/\./g) || []).length;
+    normalized = dots > 1 ? cleaned.replace(/\./g, '') : cleaned;
+  }
+  const n = parseFloat(normalized);
+  if (!Number.isFinite(n)) return 0;
+  return neg && n > 0 ? -n : n;
+}
+function parsePeso(s: any): number {
+  return parseNumeroFlex(s);
 }
 function parseCubagem(s: any): number {
-  const raw = String(s ?? '').trim();
-  if (!raw) return 0;
-  const cleaned = raw.replace(/[^\d,.\-]/g, '');
-  if (!cleaned) return 0;
-  const hasComma = cleaned.includes(',');
-  const hasDot = cleaned.includes('.');
-  const normalized = hasComma
-    ? cleaned.replace(/\./g, '').replace(',', '.')
-    : (hasDot && /^\-?0\.\d+$/.test(cleaned))
-      ? cleaned
-      : cleaned;
-  return parseFloat(normalized) || 0;
+  return parseNumeroFlex(s);
 }
 
 const totaisCarregamentoCache = new Map<string, { peso: number; cubagem: number; vlr_frete: number; cif: number; fob: number }>();
 const destinosCarregamentoCache = new Map<number, string[]>();
-function parseMoeda(s: string): number {
-  if (!s) return 0;
-  const raw = String(s).trim();
-  if (!raw) return 0;
-  const cleaned = raw.replace(/[^\d,.\-]/g, '');
-  if (!cleaned) return 0;
-  const hasComma = cleaned.includes(',');
-  const hasDot = cleaned.includes('.');
-  const normalized = hasComma && hasDot
-    ? cleaned.replace(/\./g, '').replace(',', '.')
-    : hasComma
-      ? cleaned.replace(',', '.')
-      : (hasDot && /^\-?\d{1,3}(\.\d{3})+$/.test(cleaned))
-        ? cleaned.replace(/\./g, '')
-        : cleaned;
-  return parseFloat(normalized) || 0;
+function parseMoeda(s: any): number {
+  return parseNumeroFlex(s);
 }
 function fmtMoedaBR(n: number): string {
   return (Number.isFinite(n) ? n : 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -13444,15 +13433,25 @@ export function Disponiveis() {
     return () => { ativo = false; };
   }, [sigla, isMTZ, importacaoAutomatica, carregar, carregarEntrega, carregarCarregamentos, handleImportarCarregamentos]);
 
-  const hasFiltrosAtivos =
-    (filters.unidadeDestino?.length ?? 0) > 0 ||
-    !!filters.periodoEmissaoInicio ||
-    !!filters.periodoEmissaoFim ||
-    !!filters.periodoPrevisaoInicio ||
-    !!filters.periodoPrevisaoFim ||
-    !!filters.tempoArmazemDe ||
-    !!filters.tempoArmazemAte ||
-    (filters.ultOcorCodigos?.length ?? 0) > 0;
+  const activeFilterLabels = (() => {
+    const labels: string[] = [];
+    if (filters.periodoEmissaoInicio || filters.periodoEmissaoFim) {
+      labels.push(`Emissão: ${formatarDataFiltroResumo(filters.periodoEmissaoInicio) || '—'} a ${formatarDataFiltroResumo(filters.periodoEmissaoFim) || '—'}`);
+    }
+    if (filters.periodoPrevisaoInicio || filters.periodoPrevisaoFim) {
+      labels.push(`Previsão: ${formatarDataFiltroResumo(filters.periodoPrevisaoInicio) || '—'} a ${formatarDataFiltroResumo(filters.periodoPrevisaoFim) || '—'}`);
+    }
+    if (filters.tempoArmazemDe || filters.tempoArmazemAte) {
+      labels.push(`Armazém: ${filters.tempoArmazemDe || '—'} a ${filters.tempoArmazemAte || '—'} dias`);
+    }
+    if ((filters.unidadeDestino?.length ?? 0) > 0) {
+      labels.push(`Destino: ${filters.unidadeDestino.join(', ')}`);
+    }
+    if ((filters.ultOcorCodigos?.length ?? 0) > 0) {
+      labels.push(`Ocorrências: ${filters.ultOcorCodigos.join(', ')}`);
+    }
+    return labels;
+  })();
 
   const formatarDataFiltroResumo = (value: string) => {
     const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -15184,6 +15183,38 @@ export function Disponiveis() {
             </TabsContent>
             {!isMTZ && (
               <TabsContent value="carregamentos" className="mt-4 space-y-6">
+          <Card className="dark:bg-slate-900 dark:border-slate-700">
+            <CardContent className="p-0">
+              <button
+                type="button"
+                aria-label="Abrir filtros dos carregamentos disponíveis"
+                className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left"
+                onClick={() => {
+                  setTempFilters(filters);
+                  setShowFilters(true);
+                }}
+              >
+                <span className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  <Filter className="w-4 h-4 text-indigo-500" />
+                  Filtros
+                  <Badge className="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-200">{activeFilterLabels.length}</Badge>
+                </span>
+                <span className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  Alterar filtros
+                  <ChevronDown className="w-4 h-4" />
+                </span>
+              </button>
+              <div className="px-4 pb-3 flex flex-wrap gap-1.5">
+                {activeFilterLabels.length === 0 ? (
+                  <span className="py-1 text-xs text-slate-500 dark:text-slate-400">Nenhum filtro aplicado</span>
+                ) : (
+                  activeFilterLabels.map((label) => (
+                    <Badge key={label} variant="outline" className="font-normal text-[11px]">{label}</Badge>
+                  ))
+                )}
+              </div>
+            </CardContent>
+          </Card>
           {dados && (
             <div className="space-y-4">
               {(() => {
@@ -15305,52 +15336,6 @@ export function Disponiveis() {
               })()}
             </div>
           )}
-          <button
-            type="button"
-            aria-label="Abrir filtros dos carregamentos disponíveis"
-            className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition-colors hover:border-indigo-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-indigo-700 dark:hover:bg-slate-900/80"
-            onClick={() => {
-              setTempFilters(filters);
-              setShowFilters(true);
-            }}
-          >
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
-                <Filter className="h-4 w-4 text-indigo-500" />
-                Filtros
-                {hasFiltrosAtivos && <Badge className="bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200">Ativos</Badge>}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-                {!hasFiltrosAtivos && <span className="py-1 text-xs text-slate-500 dark:text-slate-400">Nenhum filtro aplicado</span>}
-                {(filters.periodoEmissaoInicio || filters.periodoEmissaoFim) && (
-                  <Badge variant="outline" className="font-normal text-[11px]">
-                    Emissão: {formatarDataFiltroResumo(filters.periodoEmissaoInicio) || '—'} a {formatarDataFiltroResumo(filters.periodoEmissaoFim) || '—'}
-                  </Badge>
-                )}
-                {(filters.periodoPrevisaoInicio || filters.periodoPrevisaoFim) && (
-                  <Badge variant="outline" className="font-normal text-[11px]">
-                    Previsão: {formatarDataFiltroResumo(filters.periodoPrevisaoInicio) || '—'} a {formatarDataFiltroResumo(filters.periodoPrevisaoFim) || '—'}
-                  </Badge>
-                )}
-                {(filters.tempoArmazemDe || filters.tempoArmazemAte) && (
-                  <Badge variant="outline" className="font-normal text-[11px]">
-                    Armazém: {filters.tempoArmazemDe || '—'} a {filters.tempoArmazemAte || '—'} dias
-                  </Badge>
-                )}
-                {filters.unidadeDestino.length > 0 && (
-                  <Badge variant="outline" className="font-normal text-[11px]">
-                    Destino: {filters.unidadeDestino.join(', ')}
-                  </Badge>
-                )}
-                {filters.ultOcorCodigos.length > 0 && (
-                  <Badge variant="outline" className="font-normal text-[11px]">
-                    Ocorrências: {filters.ultOcorCodigos.join(', ')}
-                  </Badge>
-                )}
-              </span>
-              <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-slate-500" />
-            </span>
-          </button>
           <div
             role="button"
             tabIndex={0}

@@ -112,11 +112,14 @@ const parseNum = (v: any): number => {
   const cleaned = raw.replace(/[^\d,.\-]/g, '');
   if (!cleaned) return 0;
   const hasComma = cleaned.includes(',');
-  const hasDot = cleaned.includes('.');
   let normalized = cleaned;
-  if (hasComma && hasDot) normalized = cleaned.replace(/\./g, '').replace(',', '.');
-  else if (hasComma) normalized = cleaned.replace(',', '.');
-  else if (hasDot && /^\-?\d{1,3}(\.\d{3})+$/.test(cleaned)) normalized = cleaned.replace(/\./g, '');
+  if (hasComma) {
+    // Formato brasileiro: ponto é milhar, vírgula é decimal
+    normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if ((cleaned.match(/\./g) || []).length > 1) {
+    // Dois ou mais pontos: separadores de milhar brasileiros
+    normalized = cleaned.replace(/\./g, '');
+  }
   const n = parseFloat(normalized);
   return Number.isFinite(n) ? n : 0;
 };

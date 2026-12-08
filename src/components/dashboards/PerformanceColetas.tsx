@@ -660,10 +660,21 @@ export function PerformanceColetas() {
     return now.getTime() > limite.getTime();
   };
 
-  const parseBRNumber = (v: any) => {
+  const parseBRNumber = (v: any): number | null => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
     const s = String(v ?? '').trim();
     if (!s) return null;
-    const n = Number(s.replace(/\./g, '').replace(',', '.'));
+    const cleaned = s.replace(/[^\d,.\-]/g, '');
+    if (!cleaned) return null;
+    let normalized = cleaned;
+    if (cleaned.includes(',')) {
+      // Formato brasileiro: ponto é milhar, vírgula é decimal
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else if ((cleaned.match(/\./g) || []).length > 1) {
+      // Dois ou mais pontos: separadores de milhar brasileiros
+      normalized = cleaned.replace(/\./g, '');
+    }
+    const n = Number(normalized);
     if (Number.isNaN(n)) return null;
     return n;
   };

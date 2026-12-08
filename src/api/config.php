@@ -1412,8 +1412,10 @@ function askMultiple($questions) {
     if (strpos($s, ',') !== false) {
       $s = str_replace('.', '', $s);   // remove o milhar
       $s = str_replace(',', '.', $s);  // vírgula -> ponto decimal
-    } elseif (preg_match('/^\d{1,3}(\.\d{3})+$/', $s)) {
-      $s = str_replace('.', '', $s);   // ponto é separador de milhar
+    } elseif (substr_count($s, '.') > 1) {
+      // Dois ou mais pontos: são separadores de milhar brasileiros.
+      // Um único ponto é tratado como decimal (valores já normalizados, ex.: "431.808").
+      $s = str_replace('.', '', $s);
     }
     $n = (float)$s;
     if (!is_finite($n)) return 0.0;
