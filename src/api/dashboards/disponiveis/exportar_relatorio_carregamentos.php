@@ -347,19 +347,19 @@ foreach ($rowsData as $item) {
         $formatDate($item['finalizacao'] ?? '', $item['hora_finalizacao'] ?? ''),
         $item['destinos'] ?? '',
         $item['proprietario'] ?? '',
-        (float)($item['peso_real'] ?? 0),
-        (float)($item['peso_calc'] ?? 0),
-        (float)($item['cubagem'] ?? 0),
-        (float)($item['frete_disponivel'] ?? 0),
-        (float)($item['vlr_merc'] ?? 0),
-        (float)($item['vlr_frete'] ?? 0),
+        parseNumeroBr($item['peso_real'] ?? 0),
+        parseNumeroBr($item['peso_calc'] ?? 0),
+        parseNumeroBr($item['cubagem'] ?? 0),
+        parseNumeroBr($item['frete_disponivel'] ?? 0),
+        parseNumeroBr($item['vlr_merc'] ?? 0),
+        parseNumeroBr($item['vlr_frete'] ?? 0),
         (int)($item['volumes'] ?? 0),
         (int)($item['total_ctes'] ?? 0),
         in_array(($item['ordem_impressa'] ?? ''), ['t', '1'], true) ? 'Sim' : 'Não',
-        round((float)($item['tempo_horas'] ?? 0), 2),
+        round(parseNumeroBr($item['tempo_horas'] ?? 0), 2),
     ];
     $sheet->fromArray($values, null, "A{$rowIndex}", true);
-    foreach ($totals as $key => $_) $totals[$key] += (float)($item[$key] ?? 0);
+    foreach ($totals as $key => $_) $totals[$key] += parseNumeroBr($item[$key] ?? 0);
     $rowIndex++;
 }
 

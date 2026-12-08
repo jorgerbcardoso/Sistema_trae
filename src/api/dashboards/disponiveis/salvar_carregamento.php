@@ -414,19 +414,9 @@ function _atualizarCtesAntesFinalizar($conn, $domain, $tabela, $tabelaCap, $seqN
             return $ok;
         };
         $toFloat = function ($v) {
-            $s = trim((string)$v);
-            if ($s === '') return 0.0;
-            $s = preg_replace('/[^\d,\.\-]/', '', $s);
-            if ($s === '' || $s === '-') return 0.0;
-            $hasComma = (strpos($s, ',') !== false);
-            $hasDot = (strpos($s, '.') !== false);
-            if ($hasComma) {
-                $s = str_replace('.', '', $s);
-                $s = str_replace(',', '.', $s);
-            } else if ($hasDot && preg_match('/^\-?\d{1,3}(\.\d{3})+$/', $s) && !preg_match('/^\-?0\.\d+$/', $s)) {
-                $s = str_replace('.', '', $s);
-            }
-            return (float)$s;
+            // Parser canônico (config.php): número, BR ("1.234,56") ou decimal
+            // US ("431.808" das colunas float/numeric). Evita dupla-parse.
+            return parseNumeroBr($v);
         };
         $parseDateBr = function ($v) {
             $s = trim((string)$v);
@@ -2171,19 +2161,9 @@ if ($acao === 'verificar_saidas_ssw') {
 
         if (count($manifestos) > 0) {
             $toFloat = function ($v) {
-                $s = trim((string)$v);
-                if ($s === '') return 0.0;
-                $s = preg_replace('/[^\d,\.\-]/', '', $s);
-                if ($s === '' || $s === '-') return 0.0;
-                $hasComma = (strpos($s, ',') !== false);
-                $hasDot = (strpos($s, '.') !== false);
-                if ($hasComma) {
-                    $s = str_replace('.', '', $s);
-                    $s = str_replace(',', '.', $s);
-                } else if ($hasDot && preg_match('/^\-?\d{1,3}(\.\d{3})+$/', $s) && !preg_match('/^\-?0\.\d+$/', $s)) {
-                    $s = str_replace('.', '', $s);
-                }
-                return (float)$s;
+                // Parser canônico (config.php): número, BR ("1.234,56") ou decimal
+                // US ("431.808" das colunas float/numeric). Evita dupla-parse.
+                return parseNumeroBr($v);
             };
             $parseDateBr = function ($v) {
                 $s = trim((string)$v);
@@ -2845,19 +2825,9 @@ if ($acao === 'atualizar_ctes_ssw') {
     $doSync = ($qtdSsw > 0 && $qtdPresto !== $qtdSsw);
     if (count($manifestos) > 0) {
         $toFloat = function ($v) {
-            $s = trim((string)$v);
-            if ($s === '') return 0.0;
-            $s = preg_replace('/[^\d,\.\-]/', '', $s);
-            if ($s === '' || $s === '-') return 0.0;
-            $hasComma = (strpos($s, ',') !== false);
-            $hasDot = (strpos($s, '.') !== false);
-            if ($hasComma) {
-                $s = str_replace('.', '', $s);
-                $s = str_replace(',', '.', $s);
-            } else if ($hasDot && preg_match('/^\-?\d{1,3}(\.\d{3})+$/', $s) && !preg_match('/^\-?0\.\d+$/', $s)) {
-                $s = str_replace('.', '', $s);
-            }
-            return (float)$s;
+            // Parser canônico (config.php): número, BR ("1.234,56") ou decimal
+            // US ("431.808" das colunas float/numeric). Evita dupla-parse.
+            return parseNumeroBr($v);
         };
         $parseDateBr = function ($v) {
             $s = trim((string)$v);

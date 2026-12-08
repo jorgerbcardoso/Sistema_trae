@@ -653,20 +653,9 @@ try {
 }
 
 function normalizarNumero($v) {
-    $s = trim((string)$v);
-    if ($s === '') return 0.0;
-    $s = preg_replace('/[^0-9,\\.]/', '', $s);
-    if ($s === '') return 0.0;
-    if (strpos($s, ',') !== false) {
-        $s = str_replace('.', '', $s);
-        $s = str_replace(',', '.', $s);
-        return (float)$s;
-    }
-    if (preg_match('/^\\d{1,3}(\\.\\d{3})+$/', $s)) {
-        // sem vírgula: ponto é separador de milhar (ex.: "12.345")
-        $s = str_replace('.', '', $s);
-    }
-    return (float)$s;
+    // Parser canônico (config.php): número, BR ("1.234,56") ou decimal
+    // US ("431.808" das colunas float/numeric). Evita dupla-parse.
+    return parseNumeroBr($v);
 }
 
 function extrairXmlDoRetornoSsw($html) {

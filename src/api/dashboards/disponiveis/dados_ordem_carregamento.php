@@ -95,8 +95,10 @@ if ($acao === 'get') {
             );
             if ($resFd && pg_num_rows($resFd) > 0) {
                 $rowFd = pg_fetch_assoc($resFd);
-                $freteDisponivel = (float)($rowFd['frete_disponivel'] ?? 0);
-                $vlrFreteTotal = (float)($rowFd['vlr_frete_total'] ?? 0);
+                // Os somatórios podem vir como float (colunas float da base) ou já
+                // formatados em padrão brasileiro (money/locale). parseNumeroBr trata ambos.
+                $freteDisponivel = parseNumeroBr($rowFd['frete_disponivel'] ?? 0);
+                $vlrFreteTotal = parseNumeroBr($rowFd['vlr_frete_total'] ?? 0);
             }
         } catch (Exception $e) {}
         $res = sql(

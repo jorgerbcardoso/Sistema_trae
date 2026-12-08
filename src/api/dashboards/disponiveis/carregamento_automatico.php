@@ -345,21 +345,10 @@ if ($acao === 'reativar_adiado') {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function parseNumero($value) {
-    if ($value === null) return 0.0;
-    if (is_int($value) || is_float($value)) return (float)$value;
-    $s = trim((string)$value);
-    if ($s === '') return 0.0;
-    $s = str_replace(' ', '', $s);
-    if (strpos($s, ',') !== false) {
-        $s = str_replace('.', '', $s);
-        $s = str_replace(',', '.', $s);
-        return (float)$s;
-    }
-    if (preg_match('/^\d{1,3}(\.\d{3})+$/', $s)) {
-        // sem vírgula: ponto é separador de milhar (ex.: "12.345")
-        $s = str_replace('.', '', $s);
-    }
-    return (float)$s;
+    // Delega para o parser canônico (config.php): trata formato brasileiro
+    // ("1.234,56") e americano/float ("1234.56"), evitando que "431.808"
+    // seja interpretado como 431808.
+    return parseNumeroBr($value);
 }
 
 function getCtesJaUsadosEmCarregamentos($conn, $tabela, $unidade) {
@@ -730,9 +719,9 @@ function gerarResumos($conn, $tabela, $placa, $unidade) {
             $resumoDestinos[] = [
                 'unidade' => strtoupper(trim($r['unid'] ?? '')),
                 'qtd'     => (int)$r['qtd'],
-                'peso_kg' => round((float)$r['peso_total'], 2),
-                'cubagem' => round((float)$r['cub_total'], 3),
-                'frete'   => round((float)$r['frete_total'], 2),
+                'peso_kg' => round(parseNumeroBr($r['peso_total'] ?? 0), 2),
+                'cubagem' => round(parseNumeroBr($r['cub_total'] ?? 0), 3),
+                'frete'   => round(parseNumeroBr($r['frete_total'] ?? 0), 2),
             ];
         }
     } catch (Exception $e) {}

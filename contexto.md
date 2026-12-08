@@ -86,6 +86,17 @@ PADRÕES DE CÓDIGO CRÍTICOS:
    - A logo Presto deve ter 50px de altura e ficar alinhada à direita do último campo de dados, usando a última coluna dinamicamente.
    - Para o domínio ACV, não exibir a logo Presto em nenhuma posição; usar a logo própria da empresa conforme as regras de logotipos.
 
+3.2. FORMATAÇÃO NUMÉRICA E SEPARADOR DECIMAL (PAINEL):
+   - Os valores vindos do SSW chegam no formato BRASILEIRO (ponto = milhar, vírgula = decimal, ex.: "431,808" = 431 kg e 808 g).
+   - Cálculos no backend e no banco usam formato AMERICANO (ponto decimal); o Postgres serializa numéricos com ponto (ex.: "431.808").
+   - A APRESENTAÇÃO no painel deve ser SEMPRE brasileira (ex.: "431,808").
+   - REGRA DE PARSE (crítica) ao converter texto em número:
+       - Se já for `number`: usar direto.
+       - Se houver vírgula: formato BR (remover os pontos de milhar e trocar a vírgula por ponto).
+       - Se NÃO houver vírgula: um único ponto é DECIMAL (valor já normalizado); apenas 2 ou mais pontos são separador de milhar.
+   - NUNCA usar o padrão antigo `/^\d{1,3}(\.\d{3})+$/` para decidir que o ponto é milhar em valores já normalizados — é isso que transforma "431.808" em "431808".
+   - Helpers de referência: `parseNumeroFlex` em `src/components/dashboards/Disponiveis.tsx` (usado por `parsePeso`/`parseCubagem`/`parseMoeda`) e `parseNumeroBr` em `src/api/config.php`.
+
 4. CORES PADRÃO DO SISTEMA:
    - Botão de ação principal (Aplicar, Salvar, etc.): usar `bg-indigo-600 hover:bg-indigo-700`
    - Ícone de loading (Loader2): usar `text-slate-400` sem cor específica forte

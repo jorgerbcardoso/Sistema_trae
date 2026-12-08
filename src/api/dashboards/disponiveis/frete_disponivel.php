@@ -40,7 +40,7 @@ if ($acao === 'list') {
         $items[] = [
             'sigla_emit' => (string)($r['sigla_emit'] ?? ''),
             'sigla_carregamento' => (string)($r['sigla_carregamento'] ?? ''),
-            'percentual' => (float)($r['percentual'] ?? 0),
+            'percentual' => parseNumeroBr($r['percentual'] ?? 0),
         ];
     }
     respondJson(['success' => true, 'items' => $items]);
@@ -57,7 +57,7 @@ if ($acao === 'upsert') {
             $emit = strtoupper(trim((string)($it['sigla_emit'] ?? $it['siglaEmit'] ?? '')));
             $car  = strtoupper(trim((string)($it['sigla_carregamento'] ?? $it['siglaCarregamento'] ?? '')));
             $percRaw = $it['percentual'] ?? $it['perc'] ?? null;
-            $perc = (float)$percRaw;
+            $perc = parseNumeroBr($percRaw);
             if ($emit === '' || $car === '' || !is_finite($perc)) continue;
             if ($perc < 0) $perc = 0.0;
             if ($perc > 1000) $perc = 1000.0;

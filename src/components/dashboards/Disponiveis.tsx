@@ -5531,8 +5531,8 @@ function ModalDadosOrdemCarregamento({
         );
         if (!alive) return;
         if (resp?.success && resp?.data) {
-          setFreteDisponivel(Number(resp.data.frete_disponivel ?? 0) || 0);
-          setFreteTotalCarregamento(Number(resp.data.vlr_frete_total ?? 0) || 0);
+          setFreteDisponivel(parseNumeroFlex(resp.data.frete_disponivel));
+          setFreteTotalCarregamento(parseNumeroFlex(resp.data.vlr_frete_total));
           setPlacaDefinitiva(String(resp.data.placa_definitiva ?? '').toUpperCase());
           setPlacaCarreta(String(resp.data.placa_carreta ?? '').toUpperCase());
           setCpfMotorista(String(resp.data.cpf_motorista ?? ''));
@@ -6353,8 +6353,8 @@ function ModalRotaCarregamento({
       const emissao = norm(c?.data_emissao ?? '');
       const prev = norm(c?.data_prev_ent ?? '');
       const ordem = Number(c?.ordem ?? 0) || 0;
-      const pesoCalc = (c as any)?.peso_calc !== null && (c as any)?.peso_calc !== undefined && String((c as any).peso_calc) !== '' ? Number((c as any).peso_calc) : 0;
-      const freteDisp = (c as any)?.frete_disponivel !== null && (c as any)?.frete_disponivel !== undefined && String((c as any).frete_disponivel) !== '' ? Number((c as any).frete_disponivel) : 0;
+      const pesoCalc = (c as any)?.peso_calc !== null && (c as any)?.peso_calc !== undefined && String((c as any).peso_calc) !== '' ? parsePeso((c as any).peso_calc) : 0;
+      const freteDisp = (c as any)?.frete_disponivel !== null && (c as any)?.frete_disponivel !== undefined && String((c as any).frete_disponivel) !== '' ? parseMoeda((c as any).frete_disponivel) : 0;
       const itemCte = { ser, nro, ordem, ctrc, destino: unidadeDestino, setor: setorEntrega, emissao, prev, peso: Number.isFinite(peso) ? peso : 0, frete: Number.isFinite(frete) ? frete : 0, cubagem: Number.isFinite(cubagem) ? cubagem : 0, qtde_vol: Number.isFinite(qtdeVol) ? qtdeVol : 0, cidade: cidadeDestino, pagador, destinatario, nfs, pesoCalc: Number.isFinite(pesoCalc) ? pesoCalc : 0, freteDisp: Number.isFinite(freteDisp) ? freteDisp : 0 };
 
       if (isEntregaCte) {
