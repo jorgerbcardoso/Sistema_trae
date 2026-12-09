@@ -235,10 +235,22 @@ $deliveryGroups = [
 
 $ultimaAtualizacaoOcorrencias = null;
 try {
-    $resUlt = sql("SELECT MAX(data_inclusao + hora_inclusao) AS ult FROM {$domain}_cte_ocorrencia", [], $conn);
+    // A data/hora da última atualização das ocorrências é mantida na tabela "domains"
+    // (data_ult_atualizacao_ocor / hora_ult_atualizacao_ocor), e não mais calculada
+    // via MAX() na tabela de ocorrências.
+    $resUlt = sql(
+        "SELECT data_ult_atualizacao_ocor AS data_ult, hora_ult_atualizacao_ocor AS hora_ult
+           FROM domains
+          WHERE domain = \$1
+          LIMIT 1",
+        [$domain],
+        $conn
+    );
     $rowUlt = $resUlt ? pg_fetch_assoc($resUlt) : null;
-    if ($rowUlt && !empty($rowUlt['ult'])) {
-        $ultimaAtualizacaoOcorrencias = (string)$rowUlt['ult'];
+    if ($rowUlt && !empty($rowUlt['data_ult'])) {
+        $dataUlt = trim((string)$rowUlt['data_ult']);
+        $horaUlt = trim((string)($rowUlt['hora_ult'] ?? ''));
+        $ultimaAtualizacaoOcorrencias = $dataUlt . ($horaUlt !== '' ? ' ' . $horaUlt : '');
     }
 } catch (Exception $e) {
 }
