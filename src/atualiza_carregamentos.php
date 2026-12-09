@@ -209,12 +209,9 @@ function to_float($v): float {
     $s = preg_replace('/[^\d,\.\-]/', '', $s);
     if ($s === '' || $s === '-') return 0.0;
     if (strpos($s, ',') !== false) {
-        // Vírgula decimal (padrão BR do SSW): ponto é separador de milhar.
         $s = str_replace('.', '', $s);
         $s = str_replace(',', '.', $s);
-    } else if (substr_count($s, '.') > 1) {
-        // Dois ou mais pontos: separadores de milhar brasileiros.
-        // Um único ponto é decimal (valores já normalizados, ex.: "431.808" de coluna numeric).
+    } else if (strpos($s, '.') !== false && preg_match('/^\-?\d{1,3}(\.\d{3})+$/', $s) && !preg_match('/^\-?0\.\d+$/', $s)) {
         $s = str_replace('.', '', $s);
     }
     $n = (float)$s;

@@ -670,8 +670,8 @@ export function PerformanceColetas() {
     if (cleaned.includes(',')) {
       // Formato brasileiro: ponto é milhar, vírgula é decimal
       normalized = cleaned.replace(/\./g, '').replace(',', '.');
-    } else if ((cleaned.match(/\./g) || []).length > 1) {
-      // Dois ou mais pontos: separadores de milhar brasileiros
+    } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+      // Sem vírgula, mas com grupos de milhar brasileiros (ex.: "12.690" -> 12690)
       normalized = cleaned.replace(/\./g, '');
     }
     const n = Number(normalized);
