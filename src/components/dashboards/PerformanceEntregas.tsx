@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { usePageTitle } from '../../hooks/usePageTitle';
@@ -40,6 +40,9 @@ import {
   CheckCircle, 
   AlertCircle, 
   Clock,
+  Timer,
+  RefreshCw,
+  Loader2,
   Filter,
   X,
   Check,
@@ -162,6 +165,16 @@ function formatPeriodDisplay(inicio: string, fim: string): string {
   return `${MONTHS[start.month - 1]} ${start.year} - ${MONTHS[end.month - 1]} ${end.year}`;
 }
 
+// Intervalo da atualização automática do painel (15 minutos)
+const REFRESH_INTERVALO_SEGUNDOS = 15 * 60;
+
+// Formata o contador regressivo (ex.: 14:59)
+const fmtContador = (total: number): string => {
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+};
+
 export function PerformanceEntregas() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -169,6 +182,9 @@ export function PerformanceEntregas() {
   const [loading, setLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(false);
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState<string | null>(null);
+  // Atualização automática: flag de refresh em andamento e contador regressivo
+  const [refreshing, setRefreshing] = useState(false);
+  const [segundosRestantes, setSegundosRestantes] = useState(REFRESH_INTERVALO_SEGUNDOS);
 
   const unidadeAtual = (user?.unidade_atual || user?.unidade || '').toUpperCase();
   const isMTZ = unidadeAtual === 'MTZ';
@@ -603,8 +619,9 @@ export function PerformanceEntregas() {
     await abrirLista(`Atrasadas · ${fmtDateISOToBR2y(data) || data}`, { tipo: 'atrasadas_dia', data });
   };
 
-  const loadMockData = async () => {
-    setLoading(true);
+  const loadMockData = async (silent = false) => {
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     try {
       const cardsResponse = await mockGetPerformanceCards(filters);
       if (cardsResponse.success && cardsResponse.data.deliveryGroups) {
@@ -633,12 +650,14 @@ export function PerformanceEntregas() {
       setPerformanceData([]);
       setUnitPerformances([]);
     } finally {
-      setLoading(false);
+      if (silent) setRefreshing(false);
+      else setLoading(false);
     }
   };
 
-  const loadBackendData = async () => {
-    setLoading(true);
+  const loadBackendData = async (silent = false) => {
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     try {
       const cardsData = await getPerformanceCards(filters as ServiceFilters);
       setDeliveryGroups(cardsData.deliveryGroups || []);
@@ -656,9 +675,38 @@ export function PerformanceEntregas() {
       setPerformanceData([]);
       setUnitPerformances([]);
     } finally {
-      setLoading(false);
+      if (silent) setRefreshing(false);
+      else setLoading(false);
     }
   };
+
+  // Recarga silenciosa (sem spinner de tela cheia) usada pelo auto-refresh e pelo botão manual
+  const refreshDados = useCallback(() => {
+    const useMock = user?.use_mock_data ?? true;
+    return useMock ? loadMockData(true) : loadBackendData(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.use_mock_data, filters, evolucaoPeriodo]);
+
+  // Reinicia o contador sempre que os filtros mudarem (nova carga de dados)
+  useEffect(() => {
+    setSegundosRestantes(REFRESH_INTERVALO_SEGUNDOS);
+  }, [filters]);
+
+  // Decrementa o contador a cada segundo
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setSegundosRestantes(prev => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Ao zerar o contador, atualiza automaticamente e reinicia o ciclo
+  useEffect(() => {
+    if (segundosRestantes === 0) {
+      void refreshDados();
+      setSegundosRestantes(REFRESH_INTERVALO_SEGUNDOS);
+    }
+  }, [segundosRestantes, refreshDados]);
 
   const applyFilters = () => {
     // Validar que pelo menos um período está preenchido
@@ -740,6 +788,44 @@ export function PerformanceEntregas() {
           <span>Atualizado em {fmtUltimaAtualizacao(ultimaAtualizacao)}</span>
         </Badge>
       )}
+
+      {/* Contador regressivo da próxima atualização automática */}
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Badge
+              variant="outline"
+              className="gap-1.5 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 font-normal [&>svg]:size-3.5 print:hidden"
+            >
+              <Timer />
+              <span>Atualiza em {fmtContador(segundosRestantes)}</span>
+            </Badge>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>Atualização automática a cada 15 minutos</p>
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+
+      {/* Botão manual de atualização do painel */}
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => void refreshDados()}
+              disabled={refreshing}
+              className="dark:border-slate-600 dark:hover:bg-slate-800 print:hidden"
+            >
+              {refreshing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>Atualizar agora</p>
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
 
       {/* Exibição do Período */}
       <div className="text-right print:block">

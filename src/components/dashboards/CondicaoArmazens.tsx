@@ -26,6 +26,7 @@ import {
   Info,
   Loader2,
   RefreshCw,
+  Timer,
   Warehouse,
 } from 'lucide-react';
 import {
@@ -155,6 +156,16 @@ const formatUltimaAtualizacao = (raw?: string | null): string => {
   return `${d}/${m}/${y}${hm ? ' ' + hm : ''}`;
 };
 
+// Intervalo da atualização automática do painel (15 minutos)
+const REFRESH_INTERVALO_SEGUNDOS = 15 * 60;
+
+// Formata o contador regressivo (ex.: 14:59)
+const fmtContador = (total: number): string => {
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+};
+
 const TIPOS_OCOR: Record<string, { label: string; badge: string; tone: 'slate' | 'amber' | 'red' | 'orange' | 'emerald' | 'violet' }> = {
   S: { label: 'Solução', badge: 'S', tone: 'emerald' },
   R: { label: 'Reentrega', badge: 'R', tone: 'violet' },
@@ -263,6 +274,9 @@ export function CondicaoArmazens() {
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState<string>('');
+  // Atualização automática: flag de refresh em andamento e contador regressivo
+  const [refreshing, setRefreshing] = useState(false);
+  const [segundosRestantes, setSegundosRestantes] = useState(REFRESH_INTERVALO_SEGUNDOS);
   const [rows, setRows] = useState<Row[]>([]);
   const rowsRef = useRef<Row[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -372,9 +386,10 @@ export function CondicaoArmazens() {
     setPage(1);
   }, [filters, busca]);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (silent = false) => {
     if (!isMTZ && (filters.unidadeAtual?.length ?? 0) === 0) return;
-    setLoading(true);
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     setErro(null);
     try {
       const res = await apiFetch(
@@ -414,9 +429,34 @@ export function CondicaoArmazens() {
       setUnitMotivos([]);
       setUnitTopOcorrencias([]);
     } finally {
-      setLoading(false);
+      if (silent) setRefreshing(false);
+      else setLoading(false);
     }
   }, [filters, isMTZ]);
+
+  // Recarga silenciosa (sem overlay de tela cheia) usada pelo auto-refresh e pelo botão manual
+  const refreshDados = useCallback(() => carregar(true), [carregar]);
+
+  // Reinicia o contador sempre que os filtros mudarem (nova carga de dados)
+  useEffect(() => {
+    setSegundosRestantes(REFRESH_INTERVALO_SEGUNDOS);
+  }, [filters]);
+
+  // Decrementa o contador a cada segundo
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setSegundosRestantes(prev => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Ao zerar o contador, atualiza automaticamente e reinicia o ciclo
+  useEffect(() => {
+    if (segundosRestantes === 0) {
+      void refreshDados();
+      setSegundosRestantes(REFRESH_INTERVALO_SEGUNDOS);
+    }
+  }, [segundosRestantes, refreshDados]);
 
   useEffect(() => {
     void carregar();
@@ -1078,6 +1118,24 @@ export function CondicaoArmazens() {
             </Badge>
           )}
 
+          {/* Contador regressivo da próxima atualização automática */}
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Badge
+                  variant="outline"
+                  className="gap-1.5 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 font-normal [&>svg]:size-3.5"
+                >
+                  <Timer />
+                  <span>Atualiza em {fmtContador(segundosRestantes)}</span>
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Atualização automática a cada 15 minutos</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+
           <Dialog open={showFilters} onOpenChange={setShowFilters}>
             <TooltipProvider>
               <Tooltip>
@@ -1289,8 +1347,8 @@ export function CondicaoArmazens() {
             </DialogContent>
           </Dialog>
 
-          <Button variant="outline" size="sm" onClick={() => void carregar()} disabled={loading} className="dark:border-slate-600">
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+          <Button variant="outline" size="sm" onClick={() => void carregar(true)} disabled={loading || refreshing} className="dark:border-slate-600">
+            {refreshing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
             <span className="ml-1.5">Atualizar</span>
           </Button>
 
