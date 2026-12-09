@@ -721,7 +721,7 @@ function gerarResumos($conn, $tabela, $placa, $unidade) {
                 'qtd'     => (int)$r['qtd'],
                 'peso_kg' => round(parseNumeroBr($r['peso_total'] ?? 0), 2),
                 'cubagem' => round(parseNumeroBr($r['cub_total'] ?? 0), 3),
-                'frete'   => round(parseNumeroBr($r['frete_total'] ?? 0), 2),
+                'frete'   => round(parseMoedaBr($r['frete_total'] ?? 0), 2),
             ];
         }
     } catch (Exception $e) {}

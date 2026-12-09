@@ -255,7 +255,7 @@ try {
     $resFrete = sql($qFrete, $pFrete, $conn);
     if ($resFrete && pg_num_rows($resFrete) > 0) {
         $rf = pg_fetch_assoc($resFrete);
-        $freteTotal = parseNumeroBr($rf['total'] ?? 0);
+        $freteTotal = parseMoedaBr($rf['total'] ?? 0);
     }
 } catch (Exception $e) {
     $freteTotal = 0.0;
@@ -391,7 +391,7 @@ try {
             'kg_calc' => parseNumeroBr($r['peso_calc'] ?? 0),
             'cubagem' => parseNumeroBr($r['cubagem'] ?? 0),
             'qtde_vol' => (int)($r['qtde_vol'] ?? 0),
-            'frete_disponivel' => parseNumeroBr($r['frete_disponivel'] ?? 0),
+            'frete_disponivel' => parseMoedaBr($r['frete_disponivel'] ?? 0),
             'obs' => '',
         ];
     }
@@ -424,7 +424,7 @@ if ($destinoFiltro !== '') {
 
 $freteDisponivelTotal = 0.0;
 foreach ((array)$linhas as $it) {
-    if (is_array($it)) $freteDisponivelTotal += parseNumeroBr($it['frete_disponivel'] ?? 0);
+    if (is_array($it)) $freteDisponivelTotal += parseMoedaBr($it['frete_disponivel'] ?? 0);
 }
 
 $destinosTxt = '';
@@ -1199,7 +1199,7 @@ if ($mapImage !== '') {
                     $sheet2->getStyle('A8:L8')->applyFromArray($styleValue);
 
                     $fmtMoeda = function($v) {
-                        $n = parseNumeroBr($v ?? 0);
+                        $n = parseMoedaBr($v ?? 0);
                         return number_format($n, 2, ',', '.');
                     };
 

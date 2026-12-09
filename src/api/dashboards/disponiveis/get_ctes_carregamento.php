@@ -286,8 +286,8 @@ while ($res && ($row = pg_fetch_assoc($res))) {
     $nroCte = (int)($row['nro_cte'] ?? 0);
     $ctrc   = ($nroCte > 0 && $serCte !== '') ? ($serCte . str_pad($nroCte, 6, '0', STR_PAD_LEFT)) : ('#' . $nroCte);
 
-    $vlrFrete = parseNumeroBr($row['vlr_frete'] ?? 0);
-    $vlrMerc = parseNumeroBr($row['vlr_merc'] ?? 0);
+    $vlrFrete = parseMoedaBr($row['vlr_frete'] ?? 0);
+    $vlrMerc = parseMoedaBr($row['vlr_merc'] ?? 0);
     $pesoNum  = parseNumeroBr($row['peso'] ?? 0);
     $cubNum   = parseNumeroBr($row['cubagem'] ?? 0);
     $qtdeVol  = (int)($row['qtde_vol'] ?? 0);
@@ -390,7 +390,7 @@ if (count($ctes) === 0 && $seqCarreg > 0) {
                 $nroCte = (int)($row['nro_cte'] ?? 0);
                 $ctrc   = ($nroCte > 0 && $serCte !== '') ? ($serCte . str_pad($nroCte, 6, '0', STR_PAD_LEFT)) : ('#' . $nroCte);
 
-                $vlrFrete = parseNumeroBr($row['vlr_frete'] ?? 0);
+                $vlrFrete = parseMoedaBr($row['vlr_frete'] ?? 0);
                 $pesoNum  = parseNumeroBr($row['peso'] ?? 0);
                 $cubNum   = parseNumeroBr($row['cubagem'] ?? 0);
                 $qtdeVol  = (int)($row['qtde_vol'] ?? 0);

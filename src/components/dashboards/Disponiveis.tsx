@@ -2364,13 +2364,14 @@ function parseNumeroFlex(s: any): number {
   if (!cleaned) return 0;
   let normalized: string;
   if (cleaned.includes(',')) {
-    // Formato brasileiro: remove o separador de milhar e converte a vírgula em decimal
+    // Formato brasileiro: ponto = milhar, vírgula = decimal (ex.: "5.898,300").
     normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    // Sem vírgula, mas com grupos de milhar brasileiros (ex.: "12.690" -> 12690).
+    normalized = cleaned.replace(/\./g, '');
   } else {
-    // Sem vírgula: o ponto é decimal (valores já normalizados pelo backend).
-    // Dois ou mais pontos indicam separador de milhar brasileiro.
-    const dots = (cleaned.match(/\./g) || []).length;
-    normalized = dots > 1 ? cleaned.replace(/\./g, '') : cleaned;
+    // Sem vírgula e fora do padrão de milhar: o ponto é decimal (ex.: "1234.56").
+    normalized = cleaned;
   }
   const n = parseFloat(normalized);
   if (!Number.isFinite(n)) return 0;

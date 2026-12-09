@@ -1410,16 +1410,23 @@ function askMultiple($questions) {
     $s = preg_replace('/[^0-9,.]/', '', $s);
     if ($s === '') return 0.0;
     if (strpos($s, ',') !== false) {
-      $s = str_replace('.', '', $s);   // remove o milhar
-      $s = str_replace(',', '.', $s);  // vírgula -> ponto decimal
-    } elseif (substr_count($s, '.') > 1) {
-      // Dois ou mais pontos: são separadores de milhar brasileiros.
-      // Um único ponto é tratado como decimal (valores já normalizados, ex.: "431.808").
+      // Formato brasileiro: ponto = milhar, vírgula = decimal.
+      $s = str_replace('.', '', $s);
+      $s = str_replace(',', '.', $s);
+    } elseif (preg_match('/^\d{1,3}(\.\d{3})+$/', $s)) {
+      // Sem vírgula, mas com grupos de milhar brasileiros (ex.: "12.690", "431.808").
       $s = str_replace('.', '', $s);
     }
+    // Caso contrário o ponto é decimal (valor já normalizado, ex.: "1234.56").
     $n = (float)$s;
     if (!is_finite($n)) return 0.0;
     return $neg ? -abs($n) : $n;
+  }
+
+  // Alias de parseNumeroBr: a regra é ÚNICA (ponto = milhar, vírgula = decimal)
+  // para peso, cubagem, frete e mercadoria. Mantido apenas por compatibilidade.
+  function parseMoedaBr ($v) {
+    return parseNumeroBr($v);
   }
 
   // Sincroniza, na tabela de carregamento, os valores do documento (_cte) quando os

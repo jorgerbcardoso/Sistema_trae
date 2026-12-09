@@ -86,16 +86,20 @@ PADRÕES DE CÓDIGO CRÍTICOS:
    - A logo Presto deve ter 50px de altura e ficar alinhada à direita do último campo de dados, usando a última coluna dinamicamente.
    - Para o domínio ACV, não exibir a logo Presto em nenhuma posição; usar a logo própria da empresa conforme as regras de logotipos.
 
-3.2. FORMATAÇÃO NUMÉRICA E SEPARADOR DECIMAL (PAINEL):
-   - Os valores vindos do SSW chegam no formato BRASILEIRO (ponto = milhar, vírgula = decimal, ex.: "431,808" = 431 kg e 808 g).
-   - Cálculos no backend e no banco usam formato AMERICANO (ponto decimal); o Postgres serializa numéricos com ponto (ex.: "431.808").
-   - A APRESENTAÇÃO no painel deve ser SEMPRE brasileira (ex.: "431,808").
-   - REGRA DE PARSE (crítica) ao converter texto em número:
+3.2. FORMATAÇÃO NUMÉRICA E SEPARADOR DECIMAL (PAINEL) — REGRA ÚNICA:
+   - Estamos no Brasil: ponto = separador de MILHAR, vírgula = separador DECIMAL.
+   - NÃO há diferença entre peso, cubagem e valores monetários (frete, mercadoria): a regra é a MESMA.
+     Um peso também pode ter separador de milhar (ex.: "5.898,300" = 5 t, 898 kg e 300 g = 5898,300).
+   - ORIGEM DOS DADOS:
+       - Integrações do SSW: já chegam no formato BRASILEIRO (ponto = milhar, vírgula = decimal, ex.: "5.898,300").
+       - Nossa base (resultado de query no Postgres): chega no formato AMERICANO (ponto decimal, sem milhar, ex.: "1234.56").
+   - A APRESENTAÇÃO no painel deve ser SEMPRE brasileira (ex.: "5.898,300").
+   - REGRA DE PARSE (crítica e ÚNICA para TODOS os campos) ao converter texto em número:
        - Se já for `number`: usar direto.
        - Se houver vírgula: formato BR (remover os pontos de milhar e trocar a vírgula por ponto).
-       - Se NÃO houver vírgula: um único ponto é DECIMAL (valor já normalizado); apenas 2 ou mais pontos são separador de milhar.
-   - NUNCA usar o padrão antigo `/^\d{1,3}(\.\d{3})+$/` para decidir que o ponto é milhar em valores já normalizados — é isso que transforma "431.808" em "431808".
-   - Helpers de referência: `parseNumeroFlex` em `src/components/dashboards/Disponiveis.tsx` (usado por `parsePeso`/`parseCubagem`/`parseMoeda`) e `parseNumeroBr` em `src/api/config.php`.
+       - Se NÃO houver vírgula e casar `/^\d{1,3}(\.\d{3})+$`: o ponto é separador de MILHAR brasileiro (ex.: "12.690" = 12690, "431.808" = 431808).
+       - Caso contrário: o ponto é DECIMAL (valor americano já normalizado, ex.: "1234.56", "0.5").
+   - Helpers de referência: `parseNumeroFlex` em `src/components/dashboards/Disponiveis.tsx` (usado por `parsePeso`/`parseCubagem`/`parseMoeda`) e `parseNumeroBr` em `src/api/config.php` (com `parseMoedaBr` como alias).
 
 4. CORES PADRÃO DO SISTEMA:
    - Botão de ação principal (Aplicar, Salvar, etc.): usar `bg-indigo-600 hover:bg-indigo-700`

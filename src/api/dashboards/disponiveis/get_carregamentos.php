@@ -347,10 +347,10 @@ while ($resCarregamentos && ($row = pg_fetch_assoc($resCarregamentos))) {
         'total_ctes'       => (int)($row['total_ctes'] ?? 0),
         'total_lidos'      => $totalLidos,
         'bipagem_iniciada' => (($row['data_inicio_bipagem'] ?? null) !== null && (string)($row['data_inicio_bipagem'] ?? '') !== ''),
-        'total_frete'      => parseNumeroBr($row['total_frete'] ?? 0),
+        'total_frete'      => parseMoedaBr($row['total_frete'] ?? 0),
         'total_frete_cif'  => null,
         'total_frete_fob'  => null,
-        'total_mercadoria' => parseNumeroBr($row['total_mercadoria'] ?? 0),
+        'total_mercadoria' => parseMoedaBr($row['total_mercadoria'] ?? 0),
         'bnr_merc_critico' => ((string)($row['bnr_merc_critico'] ?? '') === 't'),
         'total_peso'       => parseNumeroBr($row['total_peso'] ?? 0),
         'total_cubagem'    => parseNumeroBr($row['total_cubagem'] ?? 0),
@@ -875,7 +875,7 @@ try {
         $nroCte = $cteRow['nro_cte'] !== null ? (int)$cteRow['nro_cte'] : 0;
         $ctrc   = ($nroCte > 0 && $serCte !== '') ? ($serCte . str_pad($nroCte, 6, '0', STR_PAD_LEFT)) : '';
 
-        $vlrFreteNum = parseNumeroBr($cteRow['vlr_frete_cte'] ?? 0);
+        $vlrFreteNum = parseMoedaBr($cteRow['vlr_frete_cte'] ?? 0);
         $tpFrete = strtoupper(trim((string)($cteRow['tp_frete_cte'] ?? '')));
         if ($tpFrete === 'C') {
             $carregamentos[$idx]['total_frete_cif'] = (float)($carregamentos[$idx]['total_frete_cif'] ?? 0) + $vlrFreteNum;
