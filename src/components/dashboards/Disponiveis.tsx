@@ -5511,6 +5511,8 @@ function ModalDadosOrdemCarregamento({
 
   const [calcDiasOperacao, setCalcDiasOperacao] = useState('1');
   const [calcDiesel, setCalcDiesel] = useState('');
+  // Quando ativo, o cálculo considera apenas a quilometragem de ida (a volta não é remunerada).
+  const [calcApenasIda, setCalcApenasIda] = useState(false);
   const [calcTerceiroPlaca, setCalcTerceiroPlaca] = useState('');
   const [calcTerceiroTipo, setCalcTerceiroTipo] = useState('');
   const [calcTipoVeiculo, setCalcTipoVeiculo] = useState('');
@@ -5749,6 +5751,9 @@ function ModalDadosOrdemCarregamento({
     const kmIda = Number(rotaKm ?? 0) || 0;
     const kmVolta = Number(rotaKmVolta ?? 0) || 0;
     const kmTotal = kmIda + kmVolta;
+    // Quilometragem considerada nos custos que variam por km (combustível e manut/pneus).
+    // Com a flag "Considerar apenas ida", a volta não é remunerada e não entra no cálculo.
+    const kmConsiderado = calcApenasIda ? kmIda : kmTotal;
     const toNum = (v: any) => {
       if (v === null || v === undefined) return 0;
       if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
@@ -5773,9 +5778,9 @@ function ModalDadosOrdemCarregamento({
     const motor = toNum(p.custo_diario_motorista);
     const pernoite = toNum(p.custo_pernoite);
 
-    const litros = media > 0 ? kmTotal / media : 0;
+    const litros = media > 0 ? kmConsiderado / media : 0;
     const custoComb = diesel > 0 ? litros * diesel : 0;
-    const custoKm = kmTotal * (manut + pneus);
+    const custoKm = kmConsiderado * (manut + pneus);
     const custoDia = diasOp * (vlrDiaria + fixo + motor);
     const diasP = Math.max(0, diasOp - 1);
     const custoPernoite = diasP * pernoite;
@@ -5788,6 +5793,7 @@ function ModalDadosOrdemCarregamento({
       kmIda,
       kmVolta,
       kmTotal,
+      kmConsiderado,
       diasOp,
       diasP,
       litros,
@@ -5798,7 +5804,7 @@ function ModalDadosOrdemCarregamento({
       totalFrota,
       totalTerceiro,
     };
-  }, [rotaKm, rotaKmVolta, calcDiasOperacao, calcDiesel, calcParams, calcTerceiroInfo]);
+  }, [rotaKm, rotaKmVolta, calcDiasOperacao, calcDiesel, calcApenasIda, calcParams, calcTerceiroInfo]);
 
   const fmtKm = (v: number) => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -5990,6 +5996,11 @@ function ModalDadosOrdemCarregamento({
                 {` · ${fmtKm(calc.kmTotal)} km total`}
                 {calcTipoVeiculo ? ` · ${calcTipoVeiculo}` : ''}
               </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">Considerar apenas ida</span>
+              <Switch checked={calcApenasIda} onCheckedChange={setCalcApenasIda} />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
