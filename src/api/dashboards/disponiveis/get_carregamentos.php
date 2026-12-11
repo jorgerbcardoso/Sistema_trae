@@ -347,13 +347,13 @@ while ($resCarregamentos && ($row = pg_fetch_assoc($resCarregamentos))) {
         'total_ctes'       => (int)($row['total_ctes'] ?? 0),
         'total_lidos'      => $totalLidos,
         'bipagem_iniciada' => (($row['data_inicio_bipagem'] ?? null) !== null && (string)($row['data_inicio_bipagem'] ?? '') !== ''),
-        'total_frete'      => parseMoedaBr($row['total_frete'] ?? 0),
+        'total_frete'      => parseNumeroBase($row['total_frete'] ?? 0),
         'total_frete_cif'  => null,
         'total_frete_fob'  => null,
-        'total_mercadoria' => parseMoedaBr($row['total_mercadoria'] ?? 0),
+        'total_mercadoria' => parseNumeroBase($row['total_mercadoria'] ?? 0),
         'bnr_merc_critico' => ((string)($row['bnr_merc_critico'] ?? '') === 't'),
-        'total_peso'       => parseNumeroBr($row['total_peso'] ?? 0),
-        'total_cubagem'    => parseNumeroBr($row['total_cubagem'] ?? 0),
+        'total_peso'       => parseNumeroBase($row['total_peso'] ?? 0),
+        'total_cubagem'    => parseNumeroBase($row['total_cubagem'] ?? 0),
         'data_criacao'     => $dataCriacao,
         'hora_criacao'     => $horaCriacao,
         'login_criacao'    => $row['login_criacao'] ?? '',
@@ -875,7 +875,7 @@ try {
         $nroCte = $cteRow['nro_cte'] !== null ? (int)$cteRow['nro_cte'] : 0;
         $ctrc   = ($nroCte > 0 && $serCte !== '') ? ($serCte . str_pad($nroCte, 6, '0', STR_PAD_LEFT)) : '';
 
-        $vlrFreteNum = parseMoedaBr($cteRow['vlr_frete_cte'] ?? 0);
+        $vlrFreteNum = parseNumeroBase($cteRow['vlr_frete_cte'] ?? 0);
         $tpFrete = strtoupper(trim((string)($cteRow['tp_frete_cte'] ?? '')));
         if ($tpFrete === 'C') {
             $carregamentos[$idx]['total_frete_cif'] = (float)($carregamentos[$idx]['total_frete_cif'] ?? 0) + $vlrFreteNum;
@@ -905,12 +905,14 @@ try {
             'destinatario'   => $cteRow['destinatario_cte'] ?? '',
             'pagador'        => $cteRow['pagador_cte'] ?? '',
             'cidade'         => $cteRow['cidade_destino_cte'] ?? '',
-            'vlr_merc'       => $cteRow['vlr_merc_cte'] ?? '',
-            'vlr_frete'      => $cteRow['vlr_frete_cte'] ?? '',
+            // Numéricos já no padrão da base (americano). Enviar como número para
+            // o frontend não reaplicar a heurística BR (ex.: "963.647" -> 963647).
+            'vlr_merc'       => parseNumeroBase($cteRow['vlr_merc_cte'] ?? 0),
+            'vlr_frete'      => parseNumeroBase($cteRow['vlr_frete_cte'] ?? 0),
             'tp_frete'       => $cteRow['tp_frete_cte'] ?? '',
-            'peso'           => $cteRow['peso_cte'] ?? '',
-            'cubagem'        => $cteRow['cubagem_cte'] ?? '',
-            'qtde_vol'       => $cteRow['qtde_vol_cte'] ?? '',
+            'peso'           => parseNumeroBase($cteRow['peso_cte'] ?? 0),
+            'cubagem'        => parseNumeroBase($cteRow['cubagem_cte'] ?? 0),
+            'qtde_vol'       => (int)($cteRow['qtde_vol_cte'] ?? 0),
             'login_inclusao' => $cteRow['login_inclusao'] ?? '',
             'data_inclusao'  => $cteRow['data_inclusao'] ?? null,
             'hora_inclusao'  => $cteRow['hora_inclusao'] ?? null,

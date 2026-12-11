@@ -1429,6 +1429,17 @@ function askMultiple($questions) {
     return parseNumeroBr($v);
   }
 
+  // Valores vindos de colunas NUMÉRICAS da base já estão no padrão da base
+  // (ponto = decimal, SEM separador de milhar). NÃO aplicar a heurística BR aqui,
+  // senão "963.647" (963 kg e 647 g) seria lido como 963647 (×1000).
+  function parseNumeroBase ($v) {
+    if (is_int($v) || is_float($v)) return (float)$v;
+    $s = trim((string)$v);
+    if ($s === '') return 0.0;
+    $n = (float)$s;
+    return is_finite($n) ? $n : 0.0;
+  }
+
   // Sincroniza, na tabela de carregamento, os valores do documento (_cte) quando os
   // gravados estiverem zerados ou MENORES que os do documento (fonte de verdade).
   // Isso corrige registros antigos cujo frete/peso/cubagem foram gravados a menos.

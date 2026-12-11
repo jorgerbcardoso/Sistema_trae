@@ -947,9 +947,9 @@ function TabelaCtes({
                 <td className="px-2 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                   {(getDispFrete ? getDispFrete(cte) : parseMoeda(cte.frete)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
-                <td className={`px-3 py-2 text-right ${(parsePeso(String(cte.peso ?? '0')) >= 4000) ? 'text-orange-600 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{fmtNumBR(parsePeso(cte.peso), 0, 2)}</td>
+                <td className={`px-3 py-2 text-right ${(parsePeso(cte.peso ?? 0) >= 4000) ? 'text-orange-600 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{fmtNumBR(parsePeso(cte.peso), 0, 2)}</td>
                 <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{cte.pesoCalc ? fmtNumBR(parsePeso(cte.pesoCalc), 0, 2) : '-'}</td>
-                <td className={`px-3 py-2 text-right ${(parseCubagem(String(cte.cubagem ?? '0')) >= 13) ? 'text-orange-600 font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>{cte.cubagem ? fmtNumBR(parseCubagem(cte.cubagem), 0, 4) : '-'}</td>
+                <td className={`px-3 py-2 text-right ${(parseCubagem(cte.cubagem ?? 0) >= 13) ? 'text-orange-600 font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>{cte.cubagem ? fmtNumBR(parseCubagem(cte.cubagem), 0, 4) : '-'}</td>
                 <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{cte.qtdeVol ? fmtIntBR(Number(cte.qtdeVol)) : '-'}</td>
                 <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">{stripDv(cte.manifesto || '-') || '-'}</td>
                 {tipo === 'transito' && (
@@ -1776,8 +1776,8 @@ function TabelaEntrega({
                     );
                   })()}
                 </td>
-                <td className={`px-3 py-2 text-right ${(parsePeso(String(cte.peso ?? '0')) >= 4000) ? 'text-orange-600 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{cte.peso ? `${fmtIntBR(Math.round(parsePeso(cte.peso)))} kg` : '-'}</td>
-                <td className={`px-3 py-2 text-right ${(parseCubagem(String(cte.cubagem ?? '0')) >= 13) ? 'text-orange-600 font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>{cte.cubagem ? fmtNumBR(parseCubagem(cte.cubagem), 0, 4) : '-'}</td>
+                <td className={`px-3 py-2 text-right ${(parsePeso(cte.peso ?? 0) >= 4000) ? 'text-orange-600 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>{cte.peso ? `${fmtIntBR(Math.round(parsePeso(cte.peso)))} kg` : '-'}</td>
+                <td className={`px-3 py-2 text-right ${(parseCubagem(cte.cubagem ?? 0) >= 13) ? 'text-orange-600 font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>{cte.cubagem ? fmtNumBR(parseCubagem(cte.cubagem), 0, 4) : '-'}</td>
                 <td className="px-3 py-2 text-right text-slate-700 dark:text-slate-300">{fmtMoedaBR(parseMoeda(cte.frete))}</td>
                 <td className="px-2 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                   {(getDispFrete ? getDispFrete(cte) : parseMoeda(cte.frete)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -2580,13 +2580,13 @@ function CardCarregamento(props: CardCarregamentoProps) {
         case 'prev': return parseBrDate(c?.data_prev_ent);
         case 'dest': return isEntregaCteDetalhe ? String(c?.setor ?? '') : String(c?.sigla_dest ?? '');
         case 'pagador': return isEntregaCteDetalhe ? String(c?.destinatario ?? '') : String(c?.nome_pag ?? '');
-        case 'frete': return parseMoeda(String(c?.vlr_frete ?? '0'));
+        case 'frete': return parseMoeda(c?.vlr_frete ?? 0);
         case 'peso': {
-          const n = parsePeso(String(c?.peso ?? ''));
+          const n = parsePeso(c?.peso ?? 0);
           if (!Number.isFinite(n) || n <= 0) return 0;
           return n < 1 ? n * 1000 : n;
         }
-        case 'cub': return parseCubagem(String(c?.cubagem ?? '0'));
+        case 'cub': return parseCubagem(c?.cubagem ?? 0);
         default: return '';
       }
     };
@@ -2769,7 +2769,7 @@ function CardCarregamento(props: CardCarregamentoProps) {
             const lista = Array.isArray(res?.ctes) ? res.ctes : [];
             const normalizePessoa = (s: string) => s.trim().toUpperCase().replace(/\s+/g, ' ');
             const frete = lista.reduce((acc: { cif: number; fob: number }, c: any) => {
-              const v = parseMoeda(String(c?.vlr_frete ?? '0'));
+              const v = parseMoeda(c?.vlr_frete ?? 0);
               const tp = String(c?.tp_frete ?? '').trim().toUpperCase();
               if (tp !== '') {
                 if (tp === 'C') acc.cif += v;
@@ -2784,8 +2784,8 @@ function CardCarregamento(props: CardCarregamentoProps) {
             }, { cif: 0, fob: 0 });
             const nextTotais = {
               peso: normPesoKgTotal(totais?.peso ?? 0),
-              cubagem: parseCubagem(String(totais?.cubagem ?? '0')),
-              vlr_frete: parseMoeda(String(totais?.vlr_frete ?? '0')),
+              cubagem: parseCubagem(totais?.cubagem ?? 0),
+              vlr_frete: parseMoeda(totais?.vlr_frete ?? 0),
               cif: frete.cif,
               fob: frete.fob,
             };
@@ -2820,7 +2820,7 @@ function CardCarregamento(props: CardCarregamentoProps) {
           try {
             const normalizePessoa = (s: string) => s.trim().toUpperCase().replace(/\s+/g, ' ');
             const frete = merged.reduce((acc: { cif: number; fob: number }, c: any) => {
-              const v = parseMoeda(String(c?.vlr_frete ?? '0'));
+              const v = parseMoeda(c?.vlr_frete ?? 0);
               const tp = String(c?.tp_frete ?? '').trim().toUpperCase();
               if (tp !== '') {
                 if (tp === 'C') acc.cif += v;
@@ -2835,8 +2835,8 @@ function CardCarregamento(props: CardCarregamentoProps) {
             }, { cif: 0, fob: 0 });
             const nextTotais = {
               peso: merged.reduce((s: number, c: any) => s + normPesoKgTotal(c?.peso ?? 0), 0),
-              cubagem: merged.reduce((s: number, c: any) => s + parseCubagem(String(c?.cubagem ?? '0')), 0),
-              vlr_frete: merged.reduce((s: number, c: any) => s + parseMoeda(String(c?.vlr_frete ?? '0')), 0),
+              cubagem: merged.reduce((s: number, c: any) => s + parseCubagem(c?.cubagem ?? 0), 0),
+              vlr_frete: merged.reduce((s: number, c: any) => s + parseMoeda(c?.vlr_frete ?? 0), 0),
               cif: frete.cif,
               fob: frete.fob,
             };
@@ -2935,9 +2935,9 @@ function CardCarregamento(props: CardCarregamentoProps) {
         c.data_prev_ent,
         `"${String(c.sigla_dest ?? '')}"`,
         `"${String(c.nome_pag ?? '').replace(/"/g, '""')}"`,
-        parseMoeda(String(c.vlr_frete ?? '0')).toFixed(2).replace('.', ','),
+        parseMoeda(c.vlr_frete ?? 0).toFixed(2).replace('.', ','),
         normPesoKgCte(c.peso ?? 0).toFixed(2).replace('.', ','),
-        parseCubagem(String(c.cubagem ?? '0')).toFixed(3).replace('.', ','),
+        parseCubagem(c.cubagem ?? 0).toFixed(3).replace('.', ','),
       ];
       if (!isConjuntoCsv) return base;
       const placa = String((c as any).__placa ?? '').trim().toUpperCase();
@@ -3027,19 +3027,19 @@ function CardCarregamento(props: CardCarregamentoProps) {
   const qtdeCtesCarreg = qtdeCtesCarreg1 + qtdeCtesCarreg2;
 
   const normPesoKgCte = (v: any): number => {
-    const n = parsePeso(String(v ?? ''));
+    const n = parsePeso(v ?? 0);
     if (!Number.isFinite(n) || n <= 0) return 0;
     return n; // tratar como kg sem escalonamento automático
   };
   const normPesoKgTotal = (v: any): number => {
-    const n = parsePeso(String(v ?? ''));
+    const n = parsePeso(v ?? 0);
     if (!Number.isFinite(n) || n <= 0) return 0;
     return n; // tratar como kg sem escalonamento automático
   };
 
-  const pesoDoCarregamento = normPesoKgTotal(parsePeso(String(carregamento.total_peso ?? 0)) + (carregamentoConjunto ? parsePeso(String(carregamentoConjunto.total_peso ?? 0)) : 0));
-  const cubagemDoCarregamento = parseCubagem(String(carregamento.total_cubagem ?? 0)) + (carregamentoConjunto ? parseCubagem(String(carregamentoConjunto.total_cubagem ?? 0)) : 0);
-  const freteDoCarregamento = parseMoeda(String(carregamento.total_frete ?? 0)) + (carregamentoConjunto ? parseMoeda(String(carregamentoConjunto.total_frete ?? 0)) : 0);
+  const pesoDoCarregamento = normPesoKgTotal(parsePeso(carregamento.total_peso ?? 0) + (carregamentoConjunto ? parsePeso(carregamentoConjunto.total_peso ?? 0) : 0));
+  const cubagemDoCarregamento = parseCubagem(carregamento.total_cubagem ?? 0) + (carregamentoConjunto ? parseCubagem(carregamentoConjunto.total_cubagem ?? 0) : 0);
+  const freteDoCarregamento = parseMoeda(carregamento.total_frete ?? 0) + (carregamentoConjunto ? parseMoeda(carregamentoConjunto.total_frete ?? 0) : 0);
   const freteCifDbRaw = (carregamento as any)?.total_frete_cif;
   const freteFobDbRaw = (carregamento as any)?.total_frete_fob;
   const freteCifDbRaw2 = carregamentoConjunto ? (carregamentoConjunto as any)?.total_frete_cif : null;
@@ -3059,7 +3059,7 @@ function CardCarregamento(props: CardCarregamentoProps) {
   const totalPesoLocal = qtdeCtesCarreg === 0 ? 0 : ctesParaTotais.reduce((s, c) => s + normPesoKgCte((c as any)?.peso ?? ''), 0);
   const totalCubagemLocal = qtdeCtesCarreg === 0 ? 0 : ctesParaTotais.reduce((s, c) => s + parseCubagem((c as any)?.cubagem ?? ''), 0);
   const freteTotalsLocal = (qtdeCtesCarreg === 0) ? { cif: 0, fob: 0 } : ctesParaTotais.reduce((acc: { cif: number; fob: number }, c) => {
-    const v = parseMoeda(String((c as any)?.vlr_frete ?? (c as any)?.frete ?? ''));
+    const v = parseMoeda((c as any)?.vlr_frete ?? (c as any)?.frete ?? 0);
     const tp = String((c as any)?.tp_frete ?? '').trim().toUpperCase();
     if (tp !== '') {
       if (tp === 'C') acc.cif += v;
@@ -3076,7 +3076,7 @@ function CardCarregamento(props: CardCarregamentoProps) {
   const freteFobLocal = freteTotalsLocal.fob;
 
   const pesoInicial = totalPesoLocal > 0 ? totalPesoLocal : normPesoKgTotal(carregamento.total_peso ?? 0);
-  const cubagemInicial = totalCubagemLocal > 0 ? totalCubagemLocal : parseCubagem(String(carregamento.total_cubagem ?? 0));
+  const cubagemInicial = totalCubagemLocal > 0 ? totalCubagemLocal : parseCubagem(carregamento.total_cubagem ?? 0);
   const freteCalcLocalInicial = freteCifLocal + freteFobLocal;
   let cifInicial: number;
   let fobInicial: number;
@@ -3236,7 +3236,7 @@ function CardCarregamento(props: CardCarregamentoProps) {
           true
         );
         const somarFrete = (lista: any[]) => lista.reduce((acc: { cif: number; fob: number }, c: any) => {
-          const v = parseMoeda(String(c?.vlr_frete ?? '0'));
+          const v = parseMoeda(c?.vlr_frete ?? 0);
           const tp = String(c?.tp_frete ?? '').trim().toUpperCase();
           if (tp !== '') {
             if (tp === 'C') acc.cif += v;
@@ -3264,8 +3264,8 @@ function CardCarregamento(props: CardCarregamentoProps) {
           const frete = somarFrete(merged);
           next = {
             peso: merged.reduce((s: number, c: any) => s + normPesoKgTotal(c?.peso ?? 0), 0),
-            cubagem: merged.reduce((s: number, c: any) => s + parseCubagem(String(c?.cubagem ?? '0')), 0),
-            vlr_frete: merged.reduce((s: number, c: any) => s + parseMoeda(String(c?.vlr_frete ?? '0')), 0),
+            cubagem: merged.reduce((s: number, c: any) => s + parseCubagem(c?.cubagem ?? 0), 0),
+            vlr_frete: merged.reduce((s: number, c: any) => s + parseMoeda(c?.vlr_frete ?? 0), 0),
             cif: frete.cif,
             fob: frete.fob,
           };
@@ -3277,8 +3277,8 @@ function CardCarregamento(props: CardCarregamentoProps) {
           const frete = somarFrete(lista);
           next = {
             peso: normPesoKgTotal(totais?.peso ?? 0),
-            cubagem: parseCubagem(String(totais?.cubagem ?? '0')),
-            vlr_frete: parseMoeda(String(totais?.vlr_frete ?? '0')),
+            cubagem: parseCubagem(totais?.cubagem ?? 0),
+            vlr_frete: parseMoeda(totais?.vlr_frete ?? 0),
             cif: frete.cif,
             fob: frete.fob,
           };
@@ -4307,14 +4307,14 @@ function CardCarregamento(props: CardCarregamentoProps) {
                 <span />
                 <span />
                 <span />
-                <span className="text-right font-mono text-indigo-700 dark:text-indigo-300">{parseMoeda(String(cteDetalheTotais.vlr_frete ?? '0')).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="text-right font-mono text-indigo-700 dark:text-indigo-300">{parseMoeda(cteDetalheTotais.vlr_frete ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 <span className="text-right font-mono">{
                   (() => {
-                    const totalPeso = cteDetalheLista.reduce((sum, c) => sum + parsePeso(String(c.peso ?? '0')), 0);
+                    const totalPeso = cteDetalheLista.reduce((sum, c) => sum + parsePeso(c.peso ?? 0), 0);
                     return totalPeso.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                   })()
                 }</span>
-                <span className="text-right font-mono">{parseCubagem(String(cteDetalheTotais.cubagem ?? '0')).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
+                <span className="text-right font-mono">{parseCubagem(cteDetalheTotais.cubagem ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
               </div>
             )}
           </div>
@@ -6247,8 +6247,8 @@ function ModalRotaCarregamento({
   const paradas = Array.isArray(carregarInfo?.paradas) ? (carregarInfo.paradas as string[]) : [];
   const totaisCalc = useMemo(() => {
     const list = Array.isArray(dados?.ctes) ? dados.ctes : [];
-    const peso = list.reduce((s: number, c: any) => s + parsePeso(String(c?.peso ?? c?.peso_cte ?? '0')), 0);
-    const cub = list.reduce((s: number, c: any) => s + parseCubagem(String(c?.cubagem ?? c?.cubagem_cte ?? '0')), 0);
+    const peso = list.reduce((s: number, c: any) => s + parsePeso(c?.peso ?? c?.peso_cte ?? 0), 0);
+    const cub = list.reduce((s: number, c: any) => s + parseCubagem(c?.cubagem ?? c?.cubagem_cte ?? 0), 0);
     return { peso, cub };
   }, [dados]);
 
@@ -6354,10 +6354,10 @@ function ModalRotaCarregamento({
       const hasEnderecoReal = endereco !== '' || bairro !== '' || cep !== '' || cidade !== '' || uf !== '';
 
       const ctrc = padCte(ser, nro);
-      const peso = c?.peso !== null && c?.peso !== undefined && String(c.peso) !== '' ? parsePeso(String(c.peso)) : 0;
+      const peso = c?.peso !== null && c?.peso !== undefined && String(c.peso) !== '' ? parsePeso(c.peso) : 0;
       const freteRaw = (c as any)?.vlr_frete ?? (c as any)?.vlr_frete_cte ?? (c as any)?.frete;
-      const frete = freteRaw !== null && freteRaw !== undefined && String(freteRaw) !== '' ? parseMoeda(String(freteRaw)) : 0;
-      const cubagem = c?.cubagem !== null && c?.cubagem !== undefined && String(c.cubagem) !== '' ? parseCubagem(String(c.cubagem)) : 0;
+      const frete = freteRaw !== null && freteRaw !== undefined && String(freteRaw) !== '' ? parseMoeda(freteRaw) : 0;
+      const cubagem = c?.cubagem !== null && c?.cubagem !== undefined && String(c.cubagem) !== '' ? parseCubagem(c.cubagem) : 0;
       const qtdeVol = c?.qtde_vol !== null && c?.qtde_vol !== undefined && String(c.qtde_vol) !== '' ? Number(c.qtde_vol) : 0;
       const nfs = norm(c?.nfs ?? '');
       const cidadeDestino = norm(c?.cidade_entrega ?? c?.cidade_destino_cte ?? '').split('/')[0].trim();
@@ -11770,14 +11770,14 @@ export function Disponiveis() {
 
   const getDispTransfer = useCallback((cte: Cte): number => {
     const emit = getCteEmitSigla(cte as any);
-    const frete = parseMoeda(String((cte as any)?.frete ?? '0'));
+    const frete = parseMoeda((cte as any)?.frete ?? 0);
     const hasReg = freteDispPctByEmit.has(emit);
     return calcularFreteDisponivel(hasReg ? emit : '', frete);
   }, [calcularFreteDisponivel, freteDispPctByEmit, getCteEmitSigla]);
 
   const getDispEntrega = useCallback((cte: CteEntrega): number => {
     const emit = getCteEmitSigla(cte as any);
-    const frete = parseMoeda(String((cte as any)?.frete ?? '0'));
+    const frete = parseMoeda((cte as any)?.frete ?? 0);
     const hasReg = freteDispPctByEmit.has(emit);
     return calcularFreteDisponivel(hasReg ? emit : '', frete);
   }, [calcularFreteDisponivel, freteDispPctByEmit, getCteEmitSigla]);
@@ -12535,8 +12535,8 @@ export function Disponiveis() {
       let pesoKg = 0;
       let cubM3 = 0;
       for (const c of ctesOrdenados) {
-        const wKg = parsePeso(String((c as any).peso ?? '0'));
-        const vM3 = parseCubagem(String((c as any).cubagem ?? '0'));
+        const wKg = parsePeso((c as any).peso ?? 0);
+        const vM3 = parseCubagem((c as any).cubagem ?? 0);
         const novoPeso = pesoKg + (Number.isFinite(wKg) ? wKg : 0);
         const novoCub = cubM3 + (Number.isFinite(vM3) ? vM3 : 0);
         const okPeso = capMaxKg === null ? true : novoPeso <= (capMaxKg + 0.0001);
@@ -12604,7 +12604,7 @@ export function Disponiveis() {
           const totais = r?.totais ?? null;
           const lista = Array.isArray(r?.ctes) ? r.ctes : [];
           const frete = lista.reduce((acc: { cif: number; fob: number }, c: any) => {
-            const v = parseMoeda(String(c?.vlr_frete ?? '0'));
+            const v = parseMoeda(c?.vlr_frete ?? 0);
             const tp = String(c?.tp_frete ?? '').trim().toUpperCase();
             if (tp === 'C') acc.cif += v;
             else if (tp !== '') acc.fob += v;
@@ -12618,8 +12618,8 @@ export function Disponiveis() {
           }, { cif: 0, fob: 0 });
           totaisCarregamentoCache.set(`${String(seqCarregamento)}|${placaOk}`, {
             peso: normPesoKgTotal(totais?.peso ?? 0),
-            cubagem: parseCubagem(String(totais?.cubagem ?? '0')),
-            vlr_frete: parseMoeda(String(totais?.vlr_frete ?? '0')),
+            cubagem: parseCubagem(totais?.cubagem ?? 0),
+            vlr_frete: parseMoeda(totais?.vlr_frete ?? 0),
             cif: frete.cif,
             fob: frete.fob,
           });
