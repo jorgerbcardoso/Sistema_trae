@@ -1007,7 +1007,7 @@ export function RelatorioCarregamentos({
                 ) : pagedRows.map((row) => {
                   const key = `${row.unidade}|${row.seq_carregamento}`;
                   return (
-                    <tr key={key} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                    <tr key={key} className="cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40" onClick={() => void openDetails(row)}>
                       {isMtz && <td className="px-2 py-2 font-mono font-semibold">{row.unidade}</td>}
                       <td className="px-2 py-2 font-mono font-semibold text-indigo-700 dark:text-indigo-300">{String(row.seq_carregamento).padStart(6, '0')}</td>
                       <td className="px-2 py-2 font-mono font-semibold">{row.placa || '—'}</td>
@@ -1021,7 +1021,7 @@ export function RelatorioCarregamentos({
                       <td className="px-2 py-2 text-right tabular-nums">{fmtMoney(row.vlr_merc)}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{fmtMoney(row.vlr_frete)}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{fmtMoney(row.frete_disponivel)}</td>
-                      <td className="px-2 py-2">
+                      <td className="px-2 py-2" onClick={(e) => e.stopPropagation()}>
                         <div className="ml-auto flex w-[128px] items-center justify-end gap-1">
                           {row.status !== 'Finalizado' ? (
                             <Button

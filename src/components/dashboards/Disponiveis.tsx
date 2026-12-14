@@ -10725,7 +10725,7 @@ function CarregamentoArea({
               </Dialog>
 
               <Dialog open={calCtesOpen} onOpenChange={setCalCtesOpen}>
-                <DialogContent className="max-w-4xl h-[80vh] grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+                <DialogContent className="max-w-5xl h-[80vh] grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
                   <DialogHeader>
                     <DialogTitle>
                       {(() => {
@@ -10739,7 +10739,7 @@ function CarregamentoArea({
                     <DialogDescription>Lista de CT-es envolvidos no carregamento</DialogDescription>
                   </DialogHeader>
                   <div className="min-h-0 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
-                    <div className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]'} gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400`}>
+                    <div className={`grid ${calCtesPlacas ? 'grid-cols-[64px_92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px]' : 'grid-cols-[92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px]'} gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400`}>
                       {calCtesPlacas ? <span>Placa</span> : null}
                       <span>CTRC</span>
                       <span>NFs</span>
@@ -10762,7 +10762,7 @@ function CarregamentoArea({
                       ) : calCtesLista.length === 0 ? (
                         <div className="px-3 py-6 text-xs text-slate-500 dark:text-slate-400 text-center">—</div>
                       ) : calCtesLista.map((cte: any, idx: number) => (
-                        <div key={`${cte.seq_cte ?? idx}-${idx}`} className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]'} gap-2 px-3 py-2 text-[11px] border-b border-slate-100 dark:border-slate-800`}>
+                        <div key={`${cte.seq_cte ?? idx}-${idx}`} className={`grid ${calCtesPlacas ? 'grid-cols-[64px_92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px]' : 'grid-cols-[92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px]'} gap-2 px-3 py-2 text-[11px] border-b border-slate-100 dark:border-slate-800`}>
                           {calCtesPlacas ? <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{String(cte.__placa ?? '').toUpperCase() || '-'}</span> : null}
                           <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{cte.ctrc}</span>
                           <span className="self-center font-mono text-xs text-slate-600 dark:text-slate-400">{primeiraNfNfs(String(cte.nfs ?? '')) || '-'}</span>
@@ -10784,7 +10784,7 @@ function CarregamentoArea({
                       ))}
                     </div>
                     {calCtesTotais && (
-                      <div className={`grid ${calCtesPlacas ? 'grid-cols-[80px_105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]' : 'grid-cols-[105px_70px_45px_70px_80px_55px_minmax(0,1fr)_90px_90px_75px_75px]'} gap-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300`}>
+                      <div className={`grid ${calCtesPlacas ? 'grid-cols-[64px_92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px]' : 'grid-cols-[92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px]'} gap-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300`}>
                         {calCtesPlacas ? <span /> : null}
                         <span className="text-slate-600 dark:text-slate-300">Total</span>
                         <span className="text-slate-500 dark:text-slate-400">{calCtesLista.length} CT-es</span>
