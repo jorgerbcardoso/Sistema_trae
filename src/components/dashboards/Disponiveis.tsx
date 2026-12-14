@@ -13401,23 +13401,17 @@ export function Disponiveis() {
     });
   }, []);
 
+  // Atualizar (cabeçalho): apenas recarrega os dados do componente, sem overlay
+  // de bloqueio e sem a importação SSW (que tornava a operação lenta).
   const handleAtualizarTransferencia = useCallback(async () => {
     if (!sigla) return;
     if (loadingInicial) return;
     if (bloqueioOperacao) return;
-    setBloqueioOperacao('Atualizando...');
-    setLoadingInicial(true);
-    try {
-      await importarCarregamentosSSWObrigatorio();
-      await Promise.all([
-        carregar(),
-        carregarEntrega()
-      ]);
-    } finally {
-      setLoadingInicial(false);
-      setBloqueioOperacao(null);
-    }
-  }, [sigla, loadingInicial, bloqueioOperacao, importarCarregamentosSSWObrigatorio, carregar, carregarEntrega]);
+    await Promise.all([
+      carregar(),
+      carregarEntrega()
+    ]);
+  }, [sigla, loadingInicial, bloqueioOperacao, carregar, carregarEntrega]);
 
   useEffect(() => {
     if (isMTZ) return;
