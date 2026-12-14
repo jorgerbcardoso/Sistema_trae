@@ -255,7 +255,8 @@ try {
     $resFrete = sql($qFrete, $pFrete, $conn);
     if ($resFrete && pg_num_rows($resFrete) > 0) {
         $rf = pg_fetch_assoc($resFrete);
-        $freteTotal = parseMoedaBr($rf['total'] ?? 0);
+        // Soma de coluna numérica da base -> parser da base.
+        $freteTotal = parseNumeroBase($rf['total'] ?? 0);
     }
 } catch (Exception $e) {
     $freteTotal = 0.0;
@@ -387,11 +388,12 @@ try {
             'nf' => $primeiraNf($r['nfs'] ?? ''),
             'agenda' => $agendaTxt,
             'agenda_bold' => $agendado,
-            'kg_real' => parseNumeroBr($r['peso_real'] ?? 0),
-            'kg_calc' => parseNumeroBr($r['peso_calc'] ?? 0),
-            'cubagem' => parseNumeroBr($r['cubagem'] ?? 0),
+            // Colunas numéricas da base (padrão americano) -> parser da base.
+            'kg_real' => parseNumeroBase($r['peso_real'] ?? 0),
+            'kg_calc' => parseNumeroBase($r['peso_calc'] ?? 0),
+            'cubagem' => parseNumeroBase($r['cubagem'] ?? 0),
             'qtde_vol' => (int)($r['qtde_vol'] ?? 0),
-            'frete_disponivel' => parseMoedaBr($r['frete_disponivel'] ?? 0),
+            'frete_disponivel' => parseNumeroBase($r['frete_disponivel'] ?? 0),
             'obs' => '',
         ];
     }
@@ -424,7 +426,8 @@ if ($destinoFiltro !== '') {
 
 $freteDisponivelTotal = 0.0;
 foreach ((array)$linhas as $it) {
-    if (is_array($it)) $freteDisponivelTotal += parseMoedaBr($it['frete_disponivel'] ?? 0);
+    // Valor já normalizado na base -> parser da base.
+    if (is_array($it)) $freteDisponivelTotal += parseNumeroBase($it['frete_disponivel'] ?? 0);
 }
 
 $destinosTxt = '';
@@ -873,9 +876,10 @@ $totalCubagem = 0.0;
 foreach ($linhas as $it) {
     if (!is_array($it)) continue;
     $totalVolumes += (int)($it['qtde_vol'] ?? $it['qtdeVol'] ?? $it['volume'] ?? 0);
-    $totalPesoReal += parseNumeroBr($it['kg_real'] ?? $it['peso_real'] ?? $it['pesoReal'] ?? $it['peso'] ?? 0);
-    $totalPesoCalc += parseNumeroBr($it['kg_calc'] ?? $it['peso_calc'] ?? $it['pesoCalc'] ?? 0);
-    $totalCubagem += parseNumeroBr($it['cubagem'] ?? 0);
+    // Valores já normalizados (float) vindos da base -> parser da base.
+    $totalPesoReal += parseNumeroBase($it['kg_real'] ?? $it['peso_real'] ?? $it['pesoReal'] ?? $it['peso'] ?? 0);
+    $totalPesoCalc += parseNumeroBase($it['kg_calc'] ?? $it['peso_calc'] ?? $it['pesoCalc'] ?? 0);
+    $totalCubagem += parseNumeroBase($it['cubagem'] ?? 0);
 }
 
 $sheet->setCellValue('A16', $totalVolumes > 0 ? $totalVolumes : '');
@@ -1034,9 +1038,10 @@ foreach ($linhas as $item) {
     $nf = trim((string)($item['nf'] ?? ''));
     $agenda = trim((string)($item['agenda'] ?? ''));
     $agBold = (bool)($item['agenda_bold'] ?? false);
-    $kgReal = parseNumeroBr($item['kg_real'] ?? 0);
-    $kgCalc = parseNumeroBr($item['kg_calc'] ?? 0);
-    $cubagem = parseNumeroBr($item['cubagem'] ?? 0);
+    // Valores já normalizados (float) vindos da base -> parser da base.
+    $kgReal = parseNumeroBase($item['kg_real'] ?? 0);
+    $kgCalc = parseNumeroBase($item['kg_calc'] ?? 0);
+    $cubagem = parseNumeroBase($item['cubagem'] ?? 0);
     $qtVol = (int)($item['qtde_vol'] ?? 0);
     $obs = trim((string)($item['obs'] ?? ''));
 
@@ -1199,7 +1204,8 @@ if ($mapImage !== '') {
                     $sheet2->getStyle('A8:L8')->applyFromArray($styleValue);
 
                     $fmtMoeda = function($v) {
-                        $n = parseMoedaBr($v ?? 0);
+                        // Valor já normalizado (float) na base -> parser da base.
+                        $n = parseNumeroBase($v ?? 0);
                         return number_format($n, 2, ',', '.');
                     };
 

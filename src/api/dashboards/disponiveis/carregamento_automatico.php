@@ -719,9 +719,10 @@ function gerarResumos($conn, $tabela, $placa, $unidade) {
             $resumoDestinos[] = [
                 'unidade' => strtoupper(trim($r['unid'] ?? '')),
                 'qtd'     => (int)$r['qtd'],
-                'peso_kg' => round(parseNumeroBr($r['peso_total'] ?? 0), 2),
-                'cubagem' => round(parseNumeroBr($r['cub_total'] ?? 0), 3),
-                'frete'   => round(parseMoedaBr($r['frete_total'] ?? 0), 2),
+                // Somas de colunas numéricas da base -> parser da base.
+                'peso_kg' => round(parseNumeroBase($r['peso_total'] ?? 0), 2),
+                'cubagem' => round(parseNumeroBase($r['cub_total'] ?? 0), 3),
+                'frete'   => round(parseNumeroBase($r['frete_total'] ?? 0), 2),
             ];
         }
     } catch (Exception $e) {}

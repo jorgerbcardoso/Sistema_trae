@@ -95,10 +95,9 @@ if ($acao === 'get') {
             );
             if ($resFd && pg_num_rows($resFd) > 0) {
                 $rowFd = pg_fetch_assoc($resFd);
-                // Os somatórios podem vir como float (colunas float da base) ou já
-                // formatados em padrão brasileiro (money/locale). parseMoedaBr trata ambos.
-                $freteDisponivel = parseMoedaBr($rowFd['frete_disponivel'] ?? 0);
-                $vlrFreteTotal = parseMoedaBr($rowFd['vlr_frete_total'] ?? 0);
+                // Somatórios de colunas numéricas da base (padrão americano).
+                $freteDisponivel = parseNumeroBase($rowFd['frete_disponivel'] ?? 0);
+                $vlrFreteTotal = parseNumeroBase($rowFd['vlr_frete_total'] ?? 0);
             }
         } catch (Exception $e) {}
         $res = sql(
