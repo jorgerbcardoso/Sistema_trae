@@ -46,7 +46,7 @@ $params     = [];
 $paramIndex = 1;
 $whereConditions = [
     "cte.status <> 'C'",
-    "(cte.tp_documento IS NULL OR LTRIM(cte.tp_documento) NOT ILIKE 'COMPLEMENTAR%')",
+    "(cte.tp_documento IS NULL OR (LTRIM(cte.tp_documento) NOT ILIKE 'COMPLEMENTAR%' AND LTRIM(cte.tp_documento) NOT ILIKE 'PALETIZADO%' AND LTRIM(cte.tp_documento) NOT ILIKE 'ARMAZENAGEM%'))",
     "UPPER(BTRIM(COALESCE(cte.tp_documento, ''))) <> 'REENTREGA'",
     "UPPER(BTRIM(COALESCE(cte.tp_documento, ''))) <> 'MANUAL'",
     "cte.ult_ocor_agend = {$ocorAgendamento}",

@@ -65,7 +65,7 @@ $paramIndex = 1;
 $where = [];
 
 $where[] = "cte.status <> 'C'";
-$where[] = "(cte.tp_documento IS NULL OR LTRIM(cte.tp_documento) NOT ILIKE 'COMPLEMENTAR%')";
+$where[] = "(cte.tp_documento IS NULL OR (LTRIM(cte.tp_documento) NOT ILIKE 'COMPLEMENTAR%' AND LTRIM(cte.tp_documento) NOT ILIKE 'PALETIZADO%' AND LTRIM(cte.tp_documento) NOT ILIKE 'ARMAZENAGEM%'))";
 $where[] = "UPPER(BTRIM(COALESCE(cte.tp_documento, ''))) <> 'REENTREGA'";
 $where[] = "UPPER(BTRIM(COALESCE(cte.tp_documento, ''))) <> 'MANUAL'";
 $where[] = "cte.data_entrega IS NULL";

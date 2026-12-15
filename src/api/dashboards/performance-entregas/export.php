@@ -100,7 +100,7 @@ $whereConditions = [];
 $whereConditions[] = "cte.status <> 'C'";
 
 // ✅ FILTRO OBRIGATÓRIO: Ignorar documentos complementares
-$whereConditions[] = "(cte.tp_documento IS NULL OR LTRIM(cte.tp_documento) NOT ILIKE 'COMPLEMENTAR%')";
+$whereConditions[] = "(cte.tp_documento IS NULL OR (LTRIM(cte.tp_documento) NOT ILIKE 'COMPLEMENTAR%' AND LTRIM(cte.tp_documento) NOT ILIKE 'PALETIZADO%' AND LTRIM(cte.tp_documento) NOT ILIKE 'ARMAZENAGEM%'))";
 
 // ✅ FILTRO OBRIGATÓRIO: Ignorar REENTREGA
 $whereConditions[] = "UPPER(BTRIM(COALESCE(cte.tp_documento, ''))) <> 'REENTREGA'";
