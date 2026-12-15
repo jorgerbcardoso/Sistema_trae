@@ -22,6 +22,7 @@
   --color-destructive-foreground: hsl(var(--destructive-foreground));
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
+  --color-switch-background: hsl(var(--switch-background));
   --color-ring: hsl(var(--ring));
   --radius-lg: 0.625rem;
 }
@@ -46,6 +47,7 @@
   --destructive-foreground: 210 40% 98%;
   --border: 217.2 32.6% 17.5%;
   --input: 217.2 32.6% 17.5%;
+  --switch-background: 217.2 32.6% 17.5%;
   --ring: 212.7 26.8% 83.9%;
   --radius: 0.625rem;
   color-scheme: dark;
@@ -72,6 +74,7 @@
   --destructive-foreground: 210 40% 98%;
   --border: 214.3 31.8% 85%;
   --input: 214.3 31.8% 85%;
+  --switch-background: 215 20% 72%;
   --ring: 221.2 83.2% 53.3%;
   color-scheme: light;
 }
@@ -96,6 +99,7 @@
     --destructive-foreground: 210 40% 98%;
     --border: 214.3 31.8% 85%;
     --input: 214.3 31.8% 85%;
+    --switch-background: 215 20% 72%;
     --ring: 221.2 83.2% 53.3%;
     color-scheme: light;
   }

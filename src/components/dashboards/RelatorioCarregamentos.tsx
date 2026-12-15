@@ -192,15 +192,14 @@ const fmtDateTime = (dateValue: string, timeValue = '') => {
   return `${match[3]}/${match[2]}${time ? ` ${time}` : ''}`;
 };
 
-const ocorToneClass = (tipoUltOcor: string, temCodigo: boolean): string => {
-  const t = String(tipoUltOcor ?? '').trim().toUpperCase();
-  if (!temCodigo) return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200';
-  if (t === 'P') return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
-  if (t === 'C') return 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200';
-  if (t === 'S') return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200';
-  if (t === 'R') return 'bg-violet-100 text-violet-800 dark:bg-violet-900 dark:text-violet-200';
-  if (t === 'I') return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200';
-  return 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200';
+// Retorna a primeira NF de uma string de NFs (ex: "123/456, 789" -> "456").
+const primeiraNfNfs = (nfs: string): string => {
+  const raw = String(nfs ?? '').trim();
+  if (!raw) return '';
+  const first = raw.split(',')[0]?.trim() ?? '';
+  if (!first) return '';
+  const parts = first.split('/').map((s) => s.trim()).filter(Boolean);
+  return parts.length >= 2 ? parts[1] : parts[0];
 };
 
 const dateRangeValid = (from: string, to: string) => {
@@ -239,11 +238,9 @@ export function RelatorioCarregamentos({
   const [detail, setDetail] = useState<LinhaRelatorio | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailTab, setDetailTab] = useState<'resumo' | 'rota' | 'ctes'>('resumo');
   const [detailCtes, setDetailCtes] = useState<any[]>([]);
-  const [ocorDialogOpen, setOcorDialogOpen] = useState(false);
-  const [ocorDialogCte, setOcorDialogCte] = useState<any>(null);
   const [detailTotals, setDetailTotals] = useState<any>(null);
+  const [ctesOpen, setCtesOpen] = useState(false);
   const [routeData, setRouteData] = useState<any>(null);
   const [routeDataKey, setRouteDataKey] = useState('');
   const [routeLoading, setRouteLoading] = useState(false);
@@ -528,14 +525,14 @@ export function RelatorioCarregamentos({
     }
   };
 
-  const openDetails = async (row: LinhaRelatorio, tab: 'resumo' | 'rota' | 'ctes' = 'resumo') => {
+  const openDetails = async (row: LinhaRelatorio) => {
     const key = `${row.unidade}|${row.seq_carregamento}`;
     const currentRequest = ++detailRequestId.current;
     detailKeyRef.current = key;
     routeRequestId.current += 1;
     setDetail(row);
     setDetailOpen(true);
-    setDetailTab(tab);
+    setCtesOpen(false);
     setDetailLoading(true);
     setRouteLoading(false);
     setDetailCtes([]);
@@ -570,7 +567,7 @@ export function RelatorioCarregamentos({
 
   const loadRoute = async (row: LinhaRelatorio) => {
     const key = `${row.unidade}|${row.seq_carregamento}`;
-    if (routeData && routeDataKey === key) return;
+    if (routeData && routeDataKey === key) return routeData;
     const currentRequest = ++routeRequestId.current;
     detailKeyRef.current = key;
     setRouteLoading(true);
@@ -587,20 +584,32 @@ export function RelatorioCarregamentos({
         },
         true,
       );
-      if (currentRequest !== routeRequestId.current || detailKeyRef.current !== key) return;
+      if (currentRequest !== routeRequestId.current || detailKeyRef.current !== key) return null;
       if (result?.success) {
         setRouteData(result);
         setRouteDataKey(key);
-      } else {
-        toast.error(result?.message || 'Não foi possível carregar o roteiro.');
+        return result;
       }
+      toast.error(result?.message || 'Não foi possível carregar o roteiro.');
+      return null;
     } catch (error: any) {
       if (currentRequest === routeRequestId.current) {
         toast.error(error?.message || 'Não foi possível carregar o roteiro.');
       }
+      return null;
     } finally {
       if (currentRequest === routeRequestId.current) setRouteLoading(false);
     }
+  };
+
+  // Abre o roteirizador completo: carrega a rota (se necessário) e delega ao painel.
+  const abrirRotaCompleta = async () => {
+    if (!detail) return;
+    const key = `${detail.unidade}|${detail.seq_carregamento}`;
+    const data = routeData && routeDataKey === key ? routeData : await loadRoute(detail);
+    if (!data) return;
+    closeDetails();
+    onAbrirRoteirizador(detail, data);
   };
 
   const closeDetails = () => {
@@ -1097,210 +1106,166 @@ export function RelatorioCarregamentos({
       </Card>
 
       <Dialog open={detailOpen} onOpenChange={(open) => open ? setDetailOpen(true) : closeDetails()}>
-        <DialogContent className="sm:max-w-[1000px] max-h-[90vh] overflow-hidden flex flex-col">
+        <DialogContent className="sm:max-w-[760px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               Carregamento {detail ? String(detail.seq_carregamento).padStart(6, '0') : ''} · {detail?.placa}
             </DialogTitle>
-            <DialogDescription>
-              {detail?.unidade} · {detail?.status} · {detail?.tipo_carregamento === 'T' ? 'Transferência' : 'Entrega'}
-            </DialogDescription>
+            <DialogDescription>Detalhes do carregamento selecionado</DialogDescription>
           </DialogHeader>
-          <div className="flex gap-1 border-b border-slate-200 dark:border-slate-700">
-            {([
-              ['resumo', 'Resumo'],
-              ['rota', 'Roteirizador'],
-              ['ctes', `CT-es (${detailCtes.length})`],
-            ] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => {
-                  setDetailTab(value);
-                  if (value === 'rota' && detail) void loadRoute(detail);
-                }}
-                className={`px-3 py-2 text-xs font-semibold border-b-2 ${detailTab === value ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto py-3">
-            {detailLoading || (detailTab === 'rota' && routeLoading) ? (
-              <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />Carregando detalhes...</div>
-            ) : detailTab === 'resumo' && detail ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap gap-2">
-                  <Badge className={detail.status === 'Finalizado' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200' : 'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200'}>{detail.status}</Badge>
-                  <Badge variant="outline">{detail.ordem_impressa ? 'Ordem impressa' : 'Ordem não impressa'}</Badge>
-                  {detail.proprietario && <Badge variant="outline">{detail.proprietario}</Badge>}
-                </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 p-3">
-                  <div className="text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">Destinos</div>
-                  <div className="mt-1 text-sm font-mono font-semibold">{detail.destinos || '—'}</div>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    ['Inclusão', fmtDateTime(detail.inclusao)],
-                    ['Finalização', fmtDateTime(detail.finalizacao, detail.hora_finalizacao)],
-                    ['Peso real', `${fmtNum(detail.peso_real, 2)} kg`],
-                    ['Peso cálculo', `${fmtNum(detail.peso_calc, 2)} kg`],
-                    ['Cubagem', `${fmtNum(detail.cubagem, 3)} m³`],
-                    ['Frete disponível', fmtMoney(detail.frete_disponivel)],
-                    ['Valor NF', fmtMoney(detail.vlr_merc)],
-                    ['Valor frete', fmtMoney(detail.vlr_frete)],
-                    ['Volumes', fmtNum(detail.volumes)],
-                    ['CT-es', fmtNum(detail.total_ctes)],
-                    ['Tempo', formatTempoHoras(detail.tempo_horas)],
-                    ['Proprietário', detail.proprietario || '—'],
-                  ].map(([label, value]) => (
-                    <div key={label} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2">
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">{label}</div>
-                      <div className="mt-1 text-xs font-semibold break-words">{value}</div>
-                    </div>
-                  ))}
-                </div>
-                {detailTotals && (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Total dos CT-es: {fmtNum(detailTotals.peso, 2)} kg · {fmtNum(detailTotals.cubagem, 3)} m³ · {fmtMoney(detailTotals.vlr_frete)}
-                  </p>
-                )}
+          {detail && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className={detail.finalizacao ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'}>
+                  {detail.finalizacao ? 'Finalizado' : 'Em andamento'}
+                </Badge>
+                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                  {detail.tipo_carregamento === 'T' ? 'Transferência' : 'Entrega'}
+                </Badge>
+                <Badge variant="outline">{detail.ordem_impressa ? 'Ordem impressa' : 'Ordem não impressa'}</Badge>
+                {detail.proprietario ? <Badge variant="outline">{detail.proprietario}</Badge> : null}
               </div>
-            ) : detailTab === 'rota' ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><MapPin className="w-4 h-4 text-indigo-500" />Sequência de unidades e destinos</div>
-                  {detail && (
+
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2">
+                <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Destinos</div>
+                <div className="text-sm font-mono font-semibold text-slate-800 dark:text-slate-200 break-words">{detail.destinos || '-'}</div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  ['Frete disponível (R$)', fmtMoney(detail.frete_disponivel)],
+                  ['Frete CT-es (R$)', fmtMoney(detail.vlr_frete)],
+                  ['Mercadoria (R$)', fmtMoney(detail.vlr_merc)],
+                  ['Peso real (kg)', fmtNum(detail.peso_real, 2)],
+                  ['Peso cálculo (kg)', fmtNum(detail.peso_calc, 2)],
+                  ['Cubagem (m³)', fmtNum(detail.cubagem, 3)],
+                  ['Volume', fmtNum(detail.volumes)],
+                  ['CT-es', fmtNum(detail.total_ctes)],
+                  ['Início', fmtDateTime(detail.inclusao)],
+                  ['Fim', fmtDateTime(detail.finalizacao, detail.hora_finalizacao)],
+                  ['Impressão', detail.ordem_impressa ? 'Impressa' : '—'],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2">
+                    <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">{label}</div>
+                    <div className="text-sm font-mono font-semibold text-slate-800 dark:text-slate-200 break-words">{value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-xs text-slate-600 dark:text-slate-300">
+                  Tempo: <span className="font-mono font-semibold">{formatTempoHoras(detail.tempo_horas)}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {!detail.finalizacao ? (
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
-                      disabled={!routeData || routeDataKey !== `${detail?.unidade}|${detail?.seq_carregamento}`}
-                      onClick={() => {
-                        closeDetails();
-                        onAbrirRoteirizador(detail, routeData);
+                      className="bg-sky-500 hover:bg-sky-600 text-white"
+                      disabled={actionKey === `fin|${detail.unidade}|${detail.seq_carregamento}`}
+                      onClick={async () => {
+                        const key = `fin|${detail.unidade}|${detail.seq_carregamento}`;
+                        setActionKey(key);
+                        const ok = await onFinalizar(detail);
+                        setActionKey('');
+                        if (ok) closeDetails();
                       }}
                     >
-                      <MapPin className="w-3.5 h-3.5 mr-1.5" />Abrir roteirizador completo
+                      Finalizar
                     </Button>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(routeData?.carregamento?.paradas ?? []).map((stop: string, index: number) => (
-                    <React.Fragment key={`${stop}-${index}`}>
-                      {index > 0 && <ChevronRight className="w-3 h-3 text-slate-400" />}
-                      <Badge variant="outline" className="font-mono">{stop}</Badge>
-                    </React.Fragment>
-                  ))}
-                  {(routeData?.carregamento?.paradas ?? []).length === 0 && <span className="text-sm text-slate-500">Nenhuma parada informada no carregamento.</span>}
-                </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-x-auto">
-                  <table className="w-full text-xs">
-                    <thead><tr className="bg-slate-50 dark:bg-slate-800/70 text-left"><th className="px-3 py-2">Ordem</th><th className="px-3 py-2">Destino</th><th className="px-3 py-2">CT-e</th><th className="px-3 py-2">Destinatário</th><th className="px-3 py-2 text-right">Peso Calc.</th><th className="px-3 py-2 text-right">Frete Disp.</th></tr></thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {(routeData?.ctes ?? []).map((cte: any, index: number) => (
-                        <tr key={`${cte.ser_cte}-${cte.nro_cte}-${index}`}>
-                          <td className="px-3 py-2">{cte.ordem ?? index + 1}</td>
-                          <td className="px-3 py-2 font-mono">{cte.destino_cte || '—'}</td>
-                          <td className="px-3 py-2 font-mono">{cte.ser_cte}-{cte.nro_cte}</td>
-                          <td className="px-3 py-2">{cte.destinatario || '—'}</td>
-                          <td className="px-3 py-2 text-right">{fmtNum(cte.peso_calc, 2)}</td>
-                          <td className="px-3 py-2 text-right">{fmtMoney(cte.frete_disponivel)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={routeLoading}
+                    className={routeLoading ? 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800/40' : 'border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30'}
+                    onClick={() => void abrirRotaCompleta()}
+                    title="Ver rota e reimprimir ordem"
+                  >
+                    {routeLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <MapPin className="w-3.5 h-3.5 mr-1" />}
+                    Rota
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setCtesOpen(true)}>
+                    Ver CT-es
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={closeDetails}>
+                    Fechar
+                  </Button>
                 </div>
               </div>
-            ) : (
-              <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead><tr className="bg-slate-50 dark:bg-slate-800/70 text-left"><th className="px-3 py-2">CT-e</th><th className="px-3 py-2">Destino</th><th className="px-3 py-2">Remetente</th><th className="px-3 py-2">Destinatário</th><th className="px-3 py-2 text-right">Peso</th><th className="px-3 py-2 text-right">Cubagem</th><th className="px-3 py-2 text-right">Frete</th><th className="px-3 py-2">Última Ocorrência</th></tr></thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {detailCtes.map((cte: any, index) => (
-                      <tr key={`${cte.ctrc}-${index}`}>
-                        <td className="px-3 py-2 font-mono">{cte.ctrc || `${cte.ser_cte}-${cte.nro_cte}`}</td>
-                        <td className="px-3 py-2 font-mono">{cte.sigla_dest_display || cte.destino_cte || cte.setor || '—'}</td>
-                        <td className="px-3 py-2">{cte.remetente || '—'}</td>
-                        <td className="px-3 py-2">{cte.destinatario || '—'}</td>
-                        <td className="px-3 py-2 text-right">{fmtNum(cte.peso, 2)}</td>
-                        <td className="px-3 py-2 text-right">{fmtNum(cte.cubagem, 3)}</td>
-                        <td className="px-3 py-2 text-right">{fmtMoney(cte.vlr_frete)}</td>
-                        <td className="px-3 py-2 max-w-[220px]">
-                          {(() => {
-                            const cod = String(cte.codUltOcor ?? '').trim();
-                            const tem = cod !== '' && cod !== '0';
-                            const desc = String(cte.descUltOcor ?? '').trim();
-                            const dataHora = String(cte.dataUltOcor ?? '').trim();
-                            if (!tem) return <span className="text-slate-400">—</span>;
-                            const title = `${cod}${desc ? ` - ${desc}` : ''}${dataHora ? ` (${dataHora})` : ''}`;
-                            return (
-                              <button
-                                type="button"
-                                className={`inline-flex items-center gap-1 max-w-full px-2 py-0.5 rounded text-[10px] ${ocorToneClass(cte.tipoUltOcor ?? '', tem)}`}
-                                title={title}
-                                onClick={() => { setOcorDialogCte(cte); setOcorDialogOpen(true); }}
-                              >
-                                <span className="shrink-0 font-mono font-bold">{cod}</span>
-                                {desc && <span className="truncate opacity-90">{desc}</span>}
-                              </button>
-                            );
-                          })()}
-                        </td>
-                      </tr>
-                    ))}
-                    {detailCtes.length === 0 && <tr><td colSpan={8} className="px-3 py-8 text-center text-slate-500">Nenhum CT-e localizado.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-          <div className="flex justify-end gap-2 border-t border-slate-200 dark:border-slate-700 pt-3">
-            <Button type="button" variant="outline" size="sm" onClick={closeDetails}>Fechar</Button>
-          </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={ocorDialogOpen}
-        onOpenChange={(open) => {
-          setOcorDialogOpen(open);
-          if (!open) setOcorDialogCte(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-[640px]">
+      <Dialog open={ctesOpen} onOpenChange={setCtesOpen}>
+        <DialogContent className="max-w-5xl h-[80vh] grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
           <DialogHeader>
-            <DialogTitle>Última ocorrência</DialogTitle>
-            <DialogDescription>Detalhes da última ocorrência do CT-e.</DialogDescription>
+            <DialogTitle>
+              CT-es · Carregamento {detail ? String(detail.seq_carregamento).padStart(6, '0') : ''} · {detail?.placa}
+            </DialogTitle>
+            <DialogDescription>Lista de CT-es envolvidos no carregamento</DialogDescription>
           </DialogHeader>
-          {ocorDialogCte ? (
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-              <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">CT-e</div>
-                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">{ocorDialogCte.ctrc || `${ocorDialogCte.ser_cte ?? ''}-${ocorDialogCte.nro_cte ?? ''}`}</div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">NF</div>
-                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">{ocorDialogCte.nfs || '-'}</div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">Emissão</div>
-                <div className="text-slate-900 dark:text-slate-100">{ocorDialogCte.data_emissao || '-'}</div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">Data/Hora</div>
-                <div className="text-slate-900 dark:text-slate-100">{String(ocorDialogCte.dataUltOcor ?? '').trim() || '-'}</div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">Código</div>
-                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">{String(ocorDialogCte.codUltOcor ?? '').trim() || '-'}</div>
-              </div>
-              <div className="col-span-2">
-                <div className="text-xs text-slate-500 dark:text-slate-400">Descrição</div>
-                <div className="text-slate-900 dark:text-slate-100">{ocorDialogCte.descUltOcor || '-'}</div>
-              </div>
+          <div className="min-h-0 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+            <div className="grid grid-cols-[92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-semibold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+              <span>CTRC</span>
+              <span>NFs</span>
+              <span>Carr.</span>
+              <span>Emissão</span>
+              <span>Prev. Entr.</span>
+              <span>Dest.</span>
+              <span>Pagador</span>
+              <span className="text-right">Merc. (R$)</span>
+              <span className="text-right">Frete (R$)</span>
+              <span className="text-right">Peso (Kg)</span>
+              <span className="text-right">Cub. (m³)</span>
             </div>
-          ) : null}
+            <div className="min-h-0 overflow-y-auto">
+              {detailLoading ? (
+                <div className="px-3 py-6 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Carregando CT-es...
+                </div>
+              ) : detailCtes.length === 0 ? (
+                <div className="px-3 py-6 text-xs text-slate-500 dark:text-slate-400 text-center">—</div>
+              ) : detailCtes.map((cte: any, idx: number) => (
+                <div key={`${cte.ctrc ?? idx}-${idx}`} className="grid grid-cols-[92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px] gap-2 px-3 py-2 text-[11px] border-b border-slate-100 dark:border-slate-800">
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{cte.ctrc}</span>
+                  <span className="self-center font-mono text-xs text-slate-600 dark:text-slate-400">{primeiraNfNfs(String(cte.nfs ?? '')) || '-'}</span>
+                  <span className="self-center font-mono text-xs text-slate-600 dark:text-slate-400">{cte.unidade_carregamento || '-'}</span>
+                  <span className="self-center text-slate-500 dark:text-slate-400">{cte.data_emissao || '-'}</span>
+                  <span className="self-center text-slate-500 dark:text-slate-400">{cte.data_prev_ent || '-'}</span>
+                  <span
+                    className="self-center font-mono text-xs text-slate-600 dark:text-slate-400"
+                    title={(cte.sigla_dest_principal && cte.sigla_dest_principal !== cte.sigla_dest) ? `Hub: ${cte.sigla_dest_principal}` : undefined}
+                  >
+                    {cte.sigla_dest ?? '-'}
+                  </span>
+                  <span className="self-center truncate text-slate-600 dark:text-slate-300">{cte.nome_pag || '-'}</span>
+                  <span className="self-center text-right font-mono text-xs whitespace-nowrap text-slate-600 dark:text-slate-400">{Number(cte.vlr_merc ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className="self-center text-right font-mono text-xs font-semibold text-indigo-700 dark:text-indigo-300">{Number(cte.vlr_frete ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className="self-center text-right font-mono text-xs text-slate-600 dark:text-slate-400">{Number(cte.peso ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className="self-center text-right font-mono text-xs text-slate-600 dark:text-slate-400">{Number(cte.cubagem ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
+                </div>
+              ))}
+            </div>
+            {detailTotals && (
+              <div className="grid grid-cols-[92px_48px_40px_66px_66px_46px_minmax(0,1fr)_80px_80px_68px_66px] gap-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 px-3 py-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                <span className="text-slate-600 dark:text-slate-300">Total</span>
+                <span className="text-slate-500 dark:text-slate-400">{detailCtes.length} CT-es</span>
+                <span />
+                <span />
+                <span />
+                <span />
+                <span />
+                <span className="text-right font-mono">{Number(detailTotals.vlr_merc ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="text-right font-mono text-indigo-700 dark:text-indigo-300">{Number(detailTotals.vlr_frete ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="text-right font-mono">{Number(detailTotals.peso ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="text-right font-mono">{Number(detailTotals.cubagem ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
       </div>
