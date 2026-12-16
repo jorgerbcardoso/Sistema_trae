@@ -70,6 +70,9 @@ try {
         $data = pg_fetch_assoc($result);
         pg_free_result($result);
         
+        // ✅ Verificar se o usuário logado é também um vendedor ([dominio]_vendedor)
+        $vendedorInfo = usuarioEhVendedor($data['domain'], $data['username'], $conn);
+        
         // ✅ VERIFICAR INATIVIDADE (2 HORAS = 7200 SEGUNDOS)
         $lastActivity = strtotime($data['last_activity']);
         $now = time();
@@ -101,7 +104,9 @@ try {
                 'troca_unidade' => pgBoolToPHP($data['troca_unidade'] ?? false),
                 'nro_setor' => $data['nro_setor'] ? (int)$data['nro_setor'] : null,
                 'unidades' => $data['unidades'] ?? '',
-                'is_presto' => strtolower($data['username']) === 'presto'
+                'is_presto' => strtolower($data['username']) === 'presto',
+                'is_vendedor' => $vendedorInfo['is_vendedor'],
+                'vendedor_nome' => $vendedorInfo['nome']
             ],
             'client_config' => [
                 'modalidade' => $data['modalidade'] ?? 'CARGAS',

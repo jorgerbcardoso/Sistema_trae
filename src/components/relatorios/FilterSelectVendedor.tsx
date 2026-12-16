@@ -21,6 +21,8 @@ interface FilterSelectVendedorProps {
   includeSemVendedor?: boolean;
   semVendedorValue?: string;
   semVendedorLabel?: string;
+  // ✅ Quando true, bloqueia o filtro (usado quando o próprio usuário logado é vendedor)
+  disabled?: boolean;
 }
 
 // ✅ MOCK DATA - Dados obrigatórios
@@ -35,19 +37,19 @@ const mockVendedores: Vendedor[] = [
   { login: 'JULIANA.ROCHA', nome: 'JULIANA ROCHA' },
 ];
 
-export function FilterSelectVendedor({ value, onChange, includeSemVendedor = false, semVendedorValue = '__sem_vendedor__', semVendedorLabel = 'Sem Vendedor' }: FilterSelectVendedorProps) {
+export function FilterSelectVendedor({ value, onChange, includeSemVendedor = false, semVendedorValue = '__sem_vendedor__', semVendedorLabel = 'Sem Vendedor', disabled = false }: FilterSelectVendedorProps) {
   const [open, setOpen] = useState(false);
   const [searchValue, setSearchValue] = useState('');
   const [options, setOptions] = useState<Vendedor[]>([]);
   const [loading, setLoading] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Carregar todos os vendedores quando abrir
+  // Carregar todos os vendedores quando abrir (ou quando bloqueado, para exibir o rótulo)
   useEffect(() => {
-    if (open && options.length === 0) {
+    if ((open || disabled) && options.length === 0) {
       loadAllVendedores();
     }
-  }, [open]);
+  }, [open, disabled]);
 
   const loadAllVendedores = async () => {
     setLoading(true);
@@ -134,6 +136,20 @@ export function FilterSelectVendedor({ value, onChange, includeSemVendedor = fal
       listRef.current.scrollTop += e.deltaY;
     }
   };
+
+  // ✅ Filtro bloqueado (usuário logado é o próprio vendedor)
+  if (disabled) {
+    return (
+      <Button
+        variant="outline"
+        className="w-full justify-between text-left dark:bg-slate-800 dark:border-slate-700"
+        disabled
+      >
+        <span className="truncate flex-1">{getButtonText()}</span>
+        <Search className="h-4 w-4 opacity-50 shrink-0" />
+      </Button>
+    );
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

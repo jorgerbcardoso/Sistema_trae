@@ -619,6 +619,62 @@ function getCurrentUser() {
     return $fallbackUser;
 }
 
+/**
+ * Verifica se um login corresponde a um vendedor do domínio
+ * ([dominio]_vendedor.login).
+ *
+ * Usado para pré-preencher e bloquear o filtro de vendedor em telas
+ * comerciais quando o próprio usuário logado é um vendedor.
+ *
+ * @return array ['is_vendedor' => bool, 'nome' => string|null]
+ */
+function usuarioEhVendedor($domain, $username, $conn = null) {
+    $resultado = ['is_vendedor' => false, 'nome' => null];
+
+    $domain = strtolower(trim((string)$domain));
+    $username = trim((string)$username);
+    if ($domain === '' || $username === '' || !preg_match('/^[a-z0-9_]+$/', $domain)) {
+        return $resultado;
+    }
+
+    $ownConn = false;
+    try {
+        if (!$conn) {
+            $conn = getDBConnection();
+            $ownConn = true;
+        }
+
+        $tabela = $domain . '_vendedor';
+
+        // A tabela pode não existir para alguns domínios
+        $chk = @pg_query_params($conn, 'SELECT to_regclass($1)', ["public.$tabela"]);
+        $existe = $chk && pg_fetch_result($chk, 0, 0) !== null;
+        if ($chk) pg_free_result($chk);
+
+        if ($existe) {
+            $res = @pg_query_params(
+                $conn,
+                "SELECT nome FROM {$tabela} WHERE LOWER(login) = LOWER($1) LIMIT 1",
+                [$username]
+            );
+            if ($res && pg_num_rows($res) > 0) {
+                $row = pg_fetch_assoc($res);
+                $resultado['is_vendedor'] = true;
+                $resultado['nome'] = $row['nome'] ?? null;
+            }
+            if ($res) pg_free_result($res);
+        }
+    } catch (Throwable $e) {
+        error_log('[usuarioEhVendedor] ' . $e->getMessage());
+    } finally {
+        if ($ownConn && $conn) {
+            closeDBConnection($conn);
+        }
+    }
+
+    return $resultado;
+}
+
 // ============================================
 // FUNÇÃO SQL() - BIBLIOTECA SSW COMPATÍVEL
 // ============================================

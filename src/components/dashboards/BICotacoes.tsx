@@ -270,6 +270,9 @@ const csvEscape = (v: any) => {
 export function BICotacoes() {
   usePageTitle('BI · Cotações');
   const { user } = useAuth();
+  // ✅ Se o login do usuário for um vendedor, o filtro de vendedor vem preenchido e bloqueado
+  const usuarioEhVendedorLogado = !!user?.is_vendedor;
+  const vendedorLoginLogado = String(user?.username || '');
 
   const getDefaultFilters = useCallback((): Filters => {
     const end = new Date();
@@ -286,9 +289,9 @@ export function BICotacoes() {
       f13: '',
       f14: '',
       f16: '',
-      vendedorLogin: '',
+      vendedorLogin: usuarioEhVendedorLogado ? vendedorLoginLogado : '',
     };
-  }, [user]);
+  }, [user, usuarioEhVendedorLogado, vendedorLoginLogado]);
 
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState<Filters>(() => getDefaultFilters());
@@ -1829,6 +1832,7 @@ export function BICotacoes() {
                         value={tempFilters.vendedorLogin}
                         onChange={(v) => setTempFilters({ ...tempFilters, vendedorLogin: v })}
                         includeSemVendedor
+                        disabled={usuarioEhVendedorLogado}
                       />
                     </div>
                   </div>

@@ -29,6 +29,7 @@ import {
 } from 'recharts';
 import { useTooltipStyle } from '../dashboards/CustomTooltip';
 import { usePageTitle } from '../../hooks/usePageTitle';
+import { useAuth } from '../../contexts/AuthContext';
 import { CteDetalhesDialog, type CteDetalhesData } from '../dashboards/CteDetalhesDialog';
 import { getDefaultHeaders } from '../../utils/apiUtils';
 
@@ -188,6 +189,10 @@ const TP_DOCUMENTO_OPTIONS = [
 
 export function RelacaoCTes() {
   usePageTitle('Relação de CT-es');
+  const { user } = useAuth();
+  // ✅ Se o login do usuário for um vendedor, só os CT-es dele podem aparecer
+  const usuarioEhVendedorLogado = !!user?.is_vendedor;
+  const vendedorLoginLogado = String(user?.username || '');
 
   const tooltipStyle = useTooltipStyle();
 
@@ -243,7 +248,7 @@ export function RelacaoCTes() {
       nroCte: '',
       nroNf: '',
       dacte: '',
-      vendedorLogin: '',
+      vendedorLogin: usuarioEhVendedorLogado ? vendedorLoginLogado : '',
     };
   });
 
@@ -256,7 +261,12 @@ export function RelacaoCTes() {
   const [selRemetentes, setSelRemetentes] = useState<ClienteItem[]>([]);
   const [selDestinatarios, setSelDestinatarios] = useState<ClienteItem[]>([]);
   const [selMercadoria, setSelMercadoria] = useState<MercadoriaItem | null>(null);
-  const [selVendedor, setSelVendedor] = useState<VendedorItem | null>(null);
+  const [selVendedor, setSelVendedor] = useState<VendedorItem | null>(
+    // ✅ Usuário vendedor: já vem selecionado com o próprio login
+    usuarioEhVendedorLogado
+      ? { login: vendedorLoginLogado, nome: String(user?.vendedor_nome || vendedorLoginLogado) }
+      : null
+  );
 
   const [searchUnidOrigem, setSearchUnidOrigem] = useState('');
   const [searchUnidDestino, setSearchUnidDestino] = useState('');
@@ -542,7 +552,12 @@ export function RelacaoCTes() {
     setSelRemetentes([]);
     setSelDestinatarios([]);
     setSelMercadoria(null);
-    setSelVendedor(null);
+    // ✅ Usuário vendedor: mantém o próprio login bloqueado
+    setSelVendedor(
+      usuarioEhVendedorLogado
+        ? { login: vendedorLoginLogado, nome: String(user?.vendedor_nome || vendedorLoginLogado) }
+        : null
+    );
     const end = new Date();
     const start = new Date(end.getFullYear(), end.getMonth(), 1);
     setTempFilters({
@@ -567,7 +582,7 @@ export function RelacaoCTes() {
       nroCte: '',
       nroNf: '',
       dacte: '',
-      vendedorLogin: '',
+      vendedorLogin: usuarioEhVendedorLogado ? vendedorLoginLogado : '',
     });
   };
 
@@ -1233,52 +1248,65 @@ export function RelacaoCTes() {
 
               <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 flex flex-col h-[340px]">
                 <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-2">Vendedor</div>
-                <Input
-                  value={searchVendedor}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setSearchVendedor(v);
-                    buscarVendedores(v);
-                  }}
-                  placeholder="Buscar vendedor..."
-                  className="dark:border-slate-700 dark:bg-slate-900"
-                />
-                <div className="mt-2 flex-1 min-h-0 overflow-auto rounded-md border border-slate-200 dark:border-slate-800">
-                  {optVendedores.length === 0 ? (
-                    <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">—</div>
-                  ) : (
-                    optVendedores.map((v) => (
-                      <button
-                        key={v.login}
-                        type="button"
-                        className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
-                        onClick={() => setSelVendedor(v)}
-                      >
-                        <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">{v.login}</div>
-                        <div className="text-xs text-slate-600 dark:text-slate-300 truncate">{v.nome}</div>
-                      </button>
-                    ))
-                  )}
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {selVendedor ? (
+                {usuarioEhVendedorLogado ? (
+                  <div className="mt-2 flex-1 min-h-0 flex flex-col items-start gap-2">
                     <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 gap-1">
-                      <span className="font-mono">{selVendedor.login}</span>
-                      <button type="button" className="ml-1" onClick={() => setSelVendedor(null)}>
-                        <X className="w-3 h-3" />
-                      </button>
+                      <span className="font-mono">{vendedorLoginLogado}</span>
                     </Badge>
-                  ) : (
-                    <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 gap-1">
-                      <span>Todos</span>
-                    </Badge>
-                  )}
-                  <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 gap-1">
-                    <button type="button" onClick={() => setSelVendedor({ login: '__sem_vendedor__', nome: 'Sem vendedor' })}>
-                      Sem vendedor
-                    </button>
-                  </Badge>
-                </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      Você é um vendedor — são exibidos apenas os CT-es da sua carteira.
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <Input
+                      value={searchVendedor}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setSearchVendedor(v);
+                        buscarVendedores(v);
+                      }}
+                      placeholder="Buscar vendedor..."
+                      className="dark:border-slate-700 dark:bg-slate-900"
+                    />
+                    <div className="mt-2 flex-1 min-h-0 overflow-auto rounded-md border border-slate-200 dark:border-slate-800">
+                      {optVendedores.length === 0 ? (
+                        <div className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">—</div>
+                      ) : (
+                        optVendedores.map((v) => (
+                          <button
+                            key={v.login}
+                            type="button"
+                            className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
+                            onClick={() => setSelVendedor(v)}
+                          >
+                            <div className="font-mono font-semibold text-slate-800 dark:text-slate-200">{v.login}</div>
+                            <div className="text-xs text-slate-600 dark:text-slate-300 truncate">{v.nome}</div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {selVendedor ? (
+                        <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 gap-1">
+                          <span className="font-mono">{selVendedor.login}</span>
+                          <button type="button" className="ml-1" onClick={() => setSelVendedor(null)}>
+                            <X className="w-3 h-3" />
+                          </button>
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 gap-1">
+                          <span>Todos</span>
+                        </Badge>
+                      )}
+                      <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 gap-1">
+                        <button type="button" onClick={() => setSelVendedor({ login: '__sem_vendedor__', nome: 'Sem vendedor' })}>
+                          Sem vendedor
+                        </button>
+                      </Badge>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 flex flex-col h-[340px]">

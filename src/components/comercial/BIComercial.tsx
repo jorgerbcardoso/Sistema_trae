@@ -708,11 +708,15 @@ export function BIComercial() {
   const { theme } = useTheme();
   usePageTitle('BI Comercial');
 
+  // ✅ Se o login do usuário for um vendedor, o filtro de vendedor vem preenchido e bloqueado
+  const usuarioEhVendedorLogado = !!user?.is_vendedor;
+  const vendedorLoginLogado = String(user?.username || '');
+
   const hoje = useMemo(() => new Date(), []);
   const [filtros, setFiltros] = useState<Filtros>(() => ({
     ini: ymd(new Date(hoje.getFullYear(), hoje.getMonth(), 1)),
     fim: ymd(new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0)),
-    login: '',
+    login: usuarioEhVendedorLogado ? vendedorLoginLogado : '',
     tpFrete: 'TODOS',
     tv: 'TODOS',
   }));
@@ -1382,6 +1386,7 @@ export function BIComercial() {
                   <FilterSelectVendedor
                     value={filtros.login}
                     onChange={(v) => setFiltros((p) => ({ ...p, login: v }))}
+                    disabled={usuarioEhVendedorLogado}
                   />
                 </div>
                 <div className="space-y-1">

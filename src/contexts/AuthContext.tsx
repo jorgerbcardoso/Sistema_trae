@@ -18,6 +18,8 @@ interface User {
   client_name: string;
   domain: string;
   is_admin?: boolean; // ✅ Campo para identificar se o usuário é administrador
+  is_vendedor?: boolean; // ✅ Campo que indica se o login também é um vendedor ([dominio]_vendedor)
+  vendedor_nome?: string | null; // ✅ Nome do vendedor (quando is_vendedor)
   use_mock_data?: boolean; // ✅ Adicionar flag para controlar MOCK vs BACKEND
   unidade: string; // ✅ NOVO: Unidade do usuário
   troca_unidade: boolean; // ✅ NOVO: Permissão para trocar de unidade

@@ -217,6 +217,10 @@ export function FaturamentoClientes() {
   const { theme } = useTheme();
   usePageTitle('Resultado de Clientes');
 
+  // ✅ Se o login do usuário for um vendedor, o filtro de vendedor vem preenchido e bloqueado
+  const usuarioEhVendedorLogado = !!user?.is_vendedor;
+  const vendedorLoginLogado = String(user?.username || '');
+
   const defaultPeriod = getMesAtualFechadoPeriod();
   const userUnit = user?.unidade_atual || user?.unidade;
 
@@ -228,7 +232,7 @@ export function FaturamentoClientes() {
     siglaDest: [],
     cnpjsPagadores: [],
     topN: 10,
-    vendedorLogin: '',
+    vendedorLogin: usuarioEhVendedorLogado ? vendedorLoginLogado : '',
   });
   const [tempFilters, setTempFilters] = useState<Filters>(filters);
   const [showFilters, setShowFilters] = useState(false);
@@ -947,7 +951,7 @@ export function FaturamentoClientes() {
       siglaDest: [],
       cnpjsPagadores: [],
       topN: 10,
-      vendedorLogin: '',
+      vendedorLogin: usuarioEhVendedorLogado ? vendedorLoginLogado : '',
     };
     setTempFilters(empty);
     setClientesSelecionados([]);
@@ -2570,7 +2574,7 @@ export function FaturamentoClientes() {
 
             <div className="space-y-2">
               <Label className="text-slate-900 dark:text-slate-100">Vendedor</Label>
-              <FilterSelectVendedor value={tempFilters.vendedorLogin} onChange={(v) => setTempFilters({ ...tempFilters, vendedorLogin: v })} includeSemVendedor />
+              <FilterSelectVendedor value={tempFilters.vendedorLogin} onChange={(v) => setTempFilters({ ...tempFilters, vendedorLogin: v })} includeSemVendedor disabled={usuarioEhVendedorLogado} />
             </div>
 
             <div className="space-y-2">

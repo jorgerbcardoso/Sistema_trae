@@ -104,6 +104,9 @@ try {
                 throw new Exception('Credenciais inválidas');
             }
             
+            // ✅ Verificar se o usuário é também um vendedor ([dominio]_vendedor)
+            $vendedorInfo = usuarioEhVendedor($domain, $user['username'], $conn);
+            
             // Gerar token
             $token = bin2hex(random_bytes(32));
             $expiresAt = date('Y-m-d H:i:s', time() + 86400);
@@ -139,6 +142,8 @@ try {
                     'domain' => $domainConfig['domain'],
                     'is_admin' => $user['is_admin'] === 't' || $user['is_admin'] === true,
                     'is_presto' => strtolower($user['username']) === 'presto',
+                    'is_vendedor' => $vendedorInfo['is_vendedor'],
+                    'vendedor_nome' => $vendedorInfo['nome'],
                     'unidade' => $user['unidade'] ?? '',
                     'troca_unidade' => $user['troca_unidade'] === 't' || $user['troca_unidade'] === true,
                     'aprova_orcamento' => $user['aprova_orcamento'] === 't' || $user['aprova_orcamento'] === true,
