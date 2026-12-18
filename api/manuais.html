@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manuais das APIs — Presto</title>
+<link rel="icon" href="https://webpresto.com.br/favicon.png">
+<style>
+  /* ============================================================
+     SISTEMA PRESTO — Manuais das APIs
+     Tema escuro com identidade visual da Presto
+     (verde esmeralda #059669 + azul primário + logo branca)
+     ============================================================ */
+  :root{
+    --bg:#020817;
+    --bg-soft:#0a1122;
+    --card:#0d1526;
+    --card-2:#0f1a30;
+    --border:rgba(148,163,184,.16);
+    --border-strong:rgba(148,163,184,.28);
+    --text:#e8eefb;
+    --muted:#93a3bd;
+    --muted-2:#6b7a94;
+    --green:#059669;
+    --green-2:#10b981;
+    --green-soft:rgba(5,150,105,.12);
+    --blue:#2563eb;
+    --blue-soft:rgba(37,99,235,.14);
+    --amber:#f59e0b;
+    --amber-soft:rgba(245,158,11,.12);
+    --violet:#8b5cf6;
+    --red:#ef4444;
+    --radius:14px;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:
+      radial-gradient(1200px 600px at 80% -10%, rgba(5,150,105,.14), transparent 60%),
+      radial-gradient(1000px 500px at -10% 0%, rgba(37,99,235,.14), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:inherit;text-decoration:none}
+
+  /* ---------- TOPBAR ---------- */
+  .topbar{
+    position:sticky;top:0;z-index:50;
+    display:flex;align-items:center;gap:18px;
+    padding:14px 28px;
+    background:rgba(2,8,23,.82);
+    backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--border);
+  }
+  .topbar img{height:30px;display:block}
+  .topbar .brand-sep{width:1px;height:26px;background:var(--border-strong)}
+  .topbar .brand-title{font-size:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fff}
+  .topbar .brand-sub{font-size:12px;color:var(--muted)}
+  .topbar .spacer{flex:1}
+  .topbar .pill{
+    font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+    padding:5px 11px;border-radius:999px;color:var(--green-2);
+    background:var(--green-soft);border:1px solid rgba(16,185,129,.35);
+  }
+
+  /* ---------- HERO ---------- */
+  .hero{max-width:1180px;margin:0 auto;padding:52px 28px 8px}
+  .hero .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;
+    font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--green-2);margin-bottom:14px;
+  }
+  .hero .eyebrow::before{content:"";width:26px;height:2px;background:var(--green-2);border-radius:2px}
+  .hero h1{font-size:40px;line-height:1.12;margin:0 0 14px;font-weight:800;letter-spacing:-.02em}
+  .hero h1 span{
+    background:linear-gradient(90deg,var(--green-2),#38bdf8);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .hero p{max-width:760px;color:var(--muted);font-size:16px;margin:0}
+
+  /* ---------- AVISO DOMÍNIO ---------- */
+  .notice{
+    max-width:1180px;margin:26px auto 0;padding:0 28px;
+  }
+  .notice .inner{
+    display:flex;gap:18px;align-items:flex-start;
+    padding:22px 24px;border-radius:var(--radius);
+    background:linear-gradient(135deg,rgba(5,150,105,.16),rgba(37,99,235,.10));
+    border:1px solid rgba(16,185,129,.38);
+    box-shadow:0 12px 40px -20px rgba(5,150,105,.7);
+  }
+  .notice .ico{
+    flex:0 0 44px;height:44px;width:44px;border-radius:11px;
+    display:grid;place-items:center;font-size:22px;
+    background:rgba(5,150,105,.22);border:1px solid rgba(16,185,129,.4);
+  }
+  .notice h2{margin:0 0 6px;font-size:17px;font-weight:800;color:#fff}
+  .notice p{margin:0;color:#c9d6ea;font-size:14px}
+  .notice strong{color:var(--green-2)}
+  .notice code{background:rgba(0,0,0,.35);padding:2px 7px;border-radius:6px;font-family:var(--mono);font-size:12.5px;color:#7dd3a0}
+
+  /* ---------- LAYOUT ---------- */
+  .layout{
+    max-width:1180px;margin:34px auto 80px;padding:0 28px;
+    display:grid;grid-template-columns:250px 1fr;gap:34px;align-items:start;
+  }
+  .side{position:sticky;top:82px;align-self:start;max-height:calc(100vh - 100px);overflow:auto;padding-right:6px}
+  .side::-webkit-scrollbar{width:8px}
+  .side::-webkit-scrollbar-thumb{background:rgba(148,163,184,.3);border-radius:8px}
+  .side .grp{margin-bottom:20px}
+  .side .grp-title{
+    font-size:11px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;
+    color:var(--muted-2);padding:0 10px 8px;
+  }
+  .side a{
+    display:flex;align-items:center;gap:9px;
+    padding:8px 11px;border-radius:9px;font-size:13.5px;color:var(--muted);
+    border:1px solid transparent;transition:.15s;
+  }
+  .side a:hover{background:rgba(148,163,184,.08);color:var(--text)}
+  .side a.active{background:var(--green-soft);color:#bbf7dd;border-color:rgba(16,185,129,.3)}
+  .side a .dot{width:6px;height:6px;border-radius:50%;background:var(--muted-2);flex:0 0 auto}
+  .side a.active .dot{background:var(--green-2)}
+
+  /* ---------- CONTEÚDO ---------- */
+  .content{min-width:0}
+  section.api{
+    scroll-margin-top:84px;
+    background:linear-gradient(180deg,var(--card),var(--card-2));
+    border:1px solid var(--border);border-radius:var(--radius);
+    padding:26px 26px 30px;margin-bottom:26px;
+  }
+  .api-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:4px}
+  .api-head h3{margin:0;font-size:21px;font-weight:800;letter-spacing:-.01em}
+  .method{
+    font-size:11px;font-weight:800;letter-spacing:.08em;
+    padding:4px 10px;border-radius:7px;color:#fff;background:var(--green);
+  }
+  .endpoint{
+    font-family:var(--mono);font-size:13px;color:#9fd8bd;
+    background:rgba(0,0,0,.4);border:1px solid var(--border);
+    padding:4px 10px;border-radius:7px;
+  }
+  .api-desc{color:var(--muted);font-size:14.5px;margin:12px 0 20px}
+  .api-desc code{background:rgba(148,163,184,.14);padding:1px 6px;border-radius:5px;font-family:var(--mono);font-size:12.5px}
+
+  .sec-title{
+    font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--green-2);margin:22px 0 12px;display:flex;align-items:center;gap:9px;
+  }
+  .sec-title::before{content:"";width:3px;height:13px;background:var(--green-2);border-radius:2px}
+
+  /* ---------- TABELAS ---------- */
+  table{width:100%;border-collapse:collapse;font-size:13.5px;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+  thead th{
+    text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--muted);background:rgba(148,163,184,.06);padding:11px 14px;font-weight:700;
+    border-bottom:1px solid var(--border);
+  }
+  tbody td{padding:11px 14px;border-bottom:1px solid rgba(148,163,184,.09);vertical-align:top;color:#cdd8ea}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:rgba(148,163,184,.04)}
+  td .p-name{font-family:var(--mono);font-size:12.5px;color:#8fd6b4}
+  .tag{
+    display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.05em;
+    padding:2px 8px;border-radius:6px;text-transform:uppercase;
+  }
+  .tag.req{color:#fca5a5;background:rgba(239,68,68,.14);border:1px solid rgba(239,68,68,.3)}
+  .tag.opt{color:#9fc0f0;background:var(--blue-soft);border:1px solid rgba(37,99,235,.32)}
+  td .p-type{color:var(--muted-2);font-family:var(--mono);font-size:12px}
+
+  /* ---------- CODE ---------- */
+  .code{
+    position:relative;margin:12px 0 4px;
+    background:#060c1a;border:1px solid var(--border);border-radius:11px;overflow:hidden;
+  }
+  .code .code-top{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:8px 12px;background:rgba(148,163,184,.05);border-bottom:1px solid var(--border);
+  }
+  .code .code-top span{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted-2);font-weight:700}
+  .code pre{
+    margin:0;padding:16px 16px;overflow:auto;
+    font-family:var(--mono);font-size:12.8px;line-height:1.65;color:#cfe3d8;
+  }
+  .code pre::-webkit-scrollbar{height:8px}
+  .code pre::-webkit-scrollbar-thumb{background:rgba(148,163,184,.3);border-radius:8px}
+  .k{color:#7dd3fc}   /* chaves JSON  */
+  .s{color:#86efac}   /* strings      */
+  .n{color:#fcd34d}   /* números/keywords */
+  .c{color:#5b6b82;font-style:italic} /* comentário */
+  .copy{
+    font-size:11px;font-weight:700;letter-spacing:.03em;color:#bbf7dd;cursor:pointer;
+    background:rgba(5,150,105,.18);border:1px solid rgba(16,185,129,.35);
+    padding:4px 10px;border-radius:7px;transition:.15s;
+  }
+  .copy:hover{background:rgba(5,150,105,.32)}
+  .copy.done{color:#052e22;background:var(--green-2);border-color:var(--green-2)}
+
+  /* ---------- CONVENÇÕES ---------- */
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .info-card{
+    background:rgba(148,163,184,.05);border:1px solid var(--border);
+    border-radius:11px;padding:16px 18px;
+  }
+  .info-card h4{margin:0 0 8px;font-size:14px;color:#fff}
+  .info-card p{margin:0;color:var(--muted);font-size:13.5px}
+  .info-card ul{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:13.5px}
+  .info-card li{margin:4px 0}
+  .info-card code{background:rgba(0,0,0,.4);padding:1px 6px;border-radius:5px;font-family:var(--mono);font-size:12.5px;color:#9fd8bd}
+
+  .chip{display:inline-block;font-family:var(--mono);font-size:12px;color:#9fd8bd;background:rgba(0,0,0,.35);border:1px solid var(--border);padding:2px 9px;border-radius:7px;margin:2px 3px 2px 0}
+
+  footer{max-width:1180px;margin:0 auto;padding:26px 28px 60px;color:var(--muted-2);font-size:12.5px;text-align:center}
+
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    .side{position:static;max-height:none;display:flex;flex-wrap:wrap;gap:6px}
+    .side .grp{width:100%}
+    .grid2{grid-template-columns:1fr}
+    .hero h1{font-size:30px}
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= TOPBAR ================= -->
+<div class="topbar">
+  <img src="https://webpresto.com.br/images/logo-branca.png" alt="Presto">
+  <div class="brand-sep"></div>
+  <div>
+    <div class="brand-title">Manuais das APIs</div>
+    <div class="brand-sub">Integração Presto ↔ SSW</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="pill">v1 · JSON</div>
+</div>
+
+<!-- ================= HERO ================= -->
+<div class="hero">
+  <div class="eyebrow">Documentação técnica</div>
+  <h1>APIs de integração <span>Presto&nbsp;×&nbsp;SSW</span></h1>
+  <p>Este manual descreve cada uma das APIs disponíveis no diretório <code style="background:rgba(148,163,184,.14);padding:2px 7px;border-radius:6px;font-family:var(--mono)">/api</code>. Todas as APIs comunicam com o TMS do SSW e <strong>recebem seus parâmetros exclusivamente em JSON</strong>, no corpo da requisição HTTP.</p>
+</div>
+
+<!-- ================= AVISO DOMÍNIO ================= -->
+<div class="notice">
+  <div class="inner">
+    <div class="ico">🔑</div>
+    <div>
+      <h2>Domínio (obrigatório) — solicite à equipe Presto</h2>
+      <p>
+        Toda empresa usuária das APIs possui um <strong>domínio único de 3 letras</strong>
+        (por exemplo, <code>ACV</code>, <code>VCS</code>). Esse domínio é <strong>fundamental</strong>:
+        é com ele que a Presto cria as <strong>credenciais de acesso da sua empresa no SSW</strong>.
+        Ele é <strong>obrigatório em todas as chamadas</strong> (campo <code>dominio</code>).
+        Solicite o seu domínio à equipe Presto antes de começar a integração.
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ================= LAYOUT ================= -->
+<div class="layout">
+
+  <!-- ---------- SIDEBAR ---------- -->
+  <aside class="side">
+    <div class="grp">
+      <div class="grp-title">Primeiros passos</div>
+      <a href="#convencoes"><span class="dot"></span>Visão geral &amp; convenções</a>
+    </div>
+    <div class="grp">
+      <div class="grp-title">Cadastro &amp; consultas</div>
+      <a href="#validacao_cep"><span class="dot"></span>Validação de CEP</a>
+      <a href="#consulta_cliente"><span class="dot"></span>Consulta de cliente</a>
+      <a href="#dados_cliente"><span class="dot"></span>Unidade do cliente</a>
+      <a href="#busca_endereco"><span class="dot"></span>Endereço de coleta</a>
+      <a href="#mercadoria"><span class="dot"></span>Mercadorias</a>
+    </div>
+    <div class="grp">
+      <div class="grp-title">Operações</div>
+      <a href="#coleta"><span class="dot"></span>Agendamento de coleta</a>
+      <a href="#rastreamento"><span class="dot"></span>Rastreamento</a>
+      <a href="#lista_cte"><span class="dot"></span>Lista de CT-es</a>
+      <a href="#comprovante"><span class="dot"></span>Comprovante de entrega</a>
+      <a href="#financeiro"><span class="dot"></span>Financeiro</a>
+    </div>
+    <div class="grp">
+      <div class="grp-title">Cotação de frete</div>
+      <a href="#cotacao"><span class="dot"></span>Cotação</a>
+      <a href="#cotrata_cotacao"><span class="dot"></span>Cotação (alias)</a>
+      <a href="#contrata_cotacao"><span class="dot"></span>Contratar cotação</a>
+    </div>
+  </aside>
+
+  <!-- ---------- CONTEÚDO ---------- -->
+  <main class="content">
+
+    <!-- ============ CONVENÇÕES ============ -->
+    <section class="api" id="convencoes">
+      <div class="api-head"><h3>Visão geral &amp; convenções</h3></div>
+      <p class="api-desc">Padrões comuns a <strong>todas</strong> as APIs do diretório <code>/api</code>. Leia esta seção antes de consumir qualquer endpoint.</p>
+
+      <div class="grid2">
+        <div class="info-card">
+          <h4>Autenticação / acesso</h4>
+          <ul>
+            <li>O acesso é liberado por <strong>domínio</strong> (3 letras).</li>
+            <li>O domínio é solicitado à <strong>equipe Presto</strong>, que cria as credenciais no SSW.</li>
+            <li>As requisições são autenticadas no SSW usando essas credenciais, internamente.</li>
+          </ul>
+        </div>
+        <div class="info-card">
+          <h4>Formato da requisição</h4>
+          <ul>
+            <li>Método <strong>HTTP POST</strong>.</li>
+            <li>Cabeçalho <code>Content-Type: application/json</code>.</li>
+            <li>Todos os parâmetros no <strong>corpo</strong> (body), em JSON.</li>
+            <li><strong>Não há parâmetros via query string (GET).</strong></li>
+          </ul>
+        </div>
+        <div class="info-card">
+          <h4>Formato da resposta</h4>
+          <ul>
+            <li>Sempre <code>application/json</code>, codificação UTF-8.</li>
+            <li>A maioria retorna o campo <code>message</code> (texto/mensagem).</li>
+            <li>Algumas retornam estruturas próprias (ex.: <code>status</code>, <code>data</code>, <code>url</code>).</li>
+          </ul>
+        </div>
+        <div class="info-card">
+          <h4>Boas práticas</h4>
+          <ul>
+            <li>O CNPJ pode ser enviado <strong>com ou sem máscara</strong> — a API remove pontos, barra e traço.</li>
+            <li>Domínio sempre <strong>com 3 caracteres</strong>.</li>
+            <li>Campos de texto (ex.: NF) podem ser enviados como número ou string.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="sec-title">URL base</div>
+      <p class="api-desc" style="margin-top:0">
+        Os endpoints ficam em <span class="chip">https://sistema.webpresto.com.br/api/&lt;arquivo&gt;.php</span>
+        — a URL base definitiva é <strong>fornecida pela equipe Presto</strong> junto com as credenciais.
+      </p>
+
+      <div class="sec-title">Exemplo de chamada (genérico)</div>
+      <div class="code">
+        <div class="code-top"><span>cURL</span><button class="copy">Copiar</button></div>
+<pre><span class="c"># Todos os parâmetros via JSON no corpo da requisição</span>
+curl -X POST "https://sistema.webpresto.com.br/api/consulta_cliente.php" \
+     -H "Content-Type: application/json" \
+     -d '{ "dominio": "ACV", "cnpj": "00.000.000/0000-00" }'</pre>
+      </div>
+
+      <div class="sec-title">Erros</div>
+      <p class="api-desc" style="margin-top:0">Em caso de falha, a API responde em JSON com uma mensagem descritiva. O formato mais comum é:</p>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"message"</span>: <span class="s">"Desculpe! O CNPJ informado não está cadastrado em nossa base."</span> }</pre>
+      </div>
+    </section>
+
+    <!-- ============ VALIDAÇÃO DE CEP ============ -->
+    <section class="api" id="validacao_cep">
+      <div class="api-head">
+        <h3>Validação de CEP</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/validacao_cep.php</span>
+      </div>
+      <p class="api-desc">Valida um CEP de 8 dígitos e retorna os dados da cidade correspondente no SSW (código interno, nome, UF, unidade responsável, prazos e restrições de atendimento).</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cep</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CEP com 8 dígitos (somente números).</td></tr>
+          <tr><td><span class="p-name">cep_dest</span></td><td><span class="p-type">boolean</span></td><td><span class="tag opt">Não</span></td><td>Se <code>true</code>, trata o CEP como <em>destino</em> (retorna prazo). Padrão: <code>false</code>.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"dominio"</span>: <span class="s">"ACV"</span>,
+  <span class="k">"cep"</span>: <span class="s">"79002000"</span>,
+  <span class="k">"cep_dest"</span>: <span class="n">true</span>
+}</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"message"</span>: {
+    <span class="k">"seq_cidade"</span>: <span class="s">"5351"</span>,
+    <span class="k">"nomeuf"</span>: <span class="s">"CAMPO GRANDE / MS"</span>,
+    <span class="k">"nome"</span>: <span class="s">"CAMPO GRANDE"</span>,
+    <span class="k">"uf"</span>: <span class="s">"MS"</span>,
+    <span class="k">"nomef"</span>: <span class="s">"ACV"</span>,
+    <span class="k">"valadic"</span>: <span class="s">"0,00"</span>,
+    <span class="k">"prazo"</span>: {},
+    <span class="k">"aces_restr"</span>: <span class="s">""</span>,
+    <span class="k">"tp_frete"</span>: <span class="s">"C"</span>,
+    <span class="k">"fg_entrega"</span>: <span class="s">"S"</span>,
+    <span class="k">"fg_coleta"</span>: <span class="s">"S"</span>
+  }
+}</pre>
+      </div>
+    </section>
+
+    <!-- ============ CONSULTA DE CLIENTE ============ -->
+    <section class="api" id="consulta_cliente">
+      <div class="api-head">
+        <h3>Consulta de cliente</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/consulta_cliente.php</span>
+      </div>
+      <p class="api-desc">Retorna os dados cadastrais completos de um cliente no SSW a partir do CNPJ: inscrições, nome, endereço, cidade/CEP, contatos, classificação e unidade responsável.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ do cliente (com ou sem máscara).</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05.418.187/0001-10"</span> }</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"status"</span>: <span class="s">"success"</span>,
+  <span class="k">"message"</span>: <span class="s">"Confirme os dados do cliente remetente:\n\nNome: *EMPRESA X*\n..."</span>,
+  <span class="k">"cliente"</span>: {
+    <span class="k">"seq"</span>: <span class="n">12345</span>,
+    <span class="k">"nome"</span>: <span class="s">"EMPRESA X LTDA"</span>,
+    <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>,
+    <span class="k">"inscricao_est"</span>: <span class="s">"123456789"</span>,
+    <span class="k">"inscricao_mun"</span>: <span class="s">"987654"</span>,
+    <span class="k">"endereco"</span>: <span class="s">"RUA EXEMPLO, 100 - SALA 2"</span>,
+    <span class="k">"cidade"</span>: <span class="s">"CAMPO GRANDE - MS"</span>,
+    <span class="k">"cep"</span>: <span class="s">"79002000"</span>,
+    <span class="k">"fone"</span>: <span class="s">"(67) 3000-0000"</span>,
+    <span class="k">"celular"</span>: <span class="s">"(67) 90000-0000"</span>,
+    <span class="k">"email"</span>: <span class="s">"contato@empresax.com.br"</span>,
+    <span class="k">"site"</span>: <span class="s">"www.empresax.com.br"</span>,
+    <span class="k">"classificacao"</span>: <span class="s">"A"</span>,
+    <span class="k">"unidade_resp"</span>: <span class="s">"ACV"</span>
+  }
+}</pre>
+      </div>
+    </section>
+
+    <!-- ============ UNIDADE DO CLIENTE ============ -->
+    <section class="api" id="dados_cliente">
+      <div class="api-head">
+        <h3>Unidade do cliente</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/dados_cliente.php</span>
+      </div>
+      <p class="api-desc">Retorna apenas a <strong>unidade responsável</strong> pelo cliente no SSW. Útil para direcionar o atendimento à filial correta.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ do cliente.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span> }</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"message"</span>: <span class="s">"ACV"</span> }</pre>
+      </div>
+    </section>
+
+    <!-- ============ ENDEREÇO DE COLETA ============ -->
+    <section class="api" id="busca_endereco">
+      <div class="api-head">
+        <h3>Endereço de coleta</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/busca_endereco.php</span>
+      </div>
+      <p class="api-desc">Busca o endereço cadastrado para o CNPJ no SSW e devolve um <strong>texto pronto</strong> de confirmação do endereço de coleta (formato de mensagem para atendimento).</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ do remetente.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span> }</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"message"</span>: <span class="s">"O endereço cadastrado em nossa base para este CPF/CNPJ é:\n\nRUA EXEMPLO, 100 SALA 2\nCENTRO\nCEP: 79002-000\n\nConfirma o endereço de coleta?"</span>
+}</pre>
+      </div>
+    </section>
+
+    <!-- ============ MERCADORIAS ============ -->
+    <section class="api" id="mercadoria">
+      <div class="api-head">
+        <h3>Mercadorias</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/mercadoria.php</span>
+      </div>
+      <p class="api-desc">Lista as <strong>mercadorias (tipos)</strong> disponíveis no SSW. Quando o cliente possui mercadorias vinculadas, retorna somente essas; caso contrário, retorna todas. O CPF/CNPJ é validado antes da consulta.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ (ou CPF) do cliente.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span> }</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <p class="api-desc" style="margin-top:0">Lista no formato <code>codigo@descricao</code>, separada por pipe (<code>|</code>).</p>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"message"</span>: <span class="s">"1@CARGA GERAL|2@FRAGIL|3@ELETRONICOS|4@MEDICAMENTOS"</span> }</pre>
+      </div>
+    </section>
+
+    <!-- ============ AGENDAMENTO DE COLETA ============ -->
+    <section class="api" id="coleta">
+      <div class="api-head">
+        <h3>Agendamento de coleta</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/coleta.php</span>
+      </div>
+      <p class="api-desc">Lança uma <strong>solicitação de coleta</strong> no SSW. Resolve os códigos de cidade de origem/destino, valida o remetente e o destinatário e grava a coleta. Retorna o número da coleta e a mensagem do SSW.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ do solicitante/pagador.</td></tr>
+          <tr><td><span class="p-name">solicitante</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Nome de quem solicita a coleta.</td></tr>
+          <tr><td><span class="p-name">cnpjremetente</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ do remetente (local da coleta).</td></tr>
+          <tr><td><span class="p-name">cepdestino</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CEP de destino.</td></tr>
+          <tr><td><span class="p-name">datacoleta</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Data desejada da coleta (dd/mm/aaaa).</td></tr>
+          <tr><td><span class="p-name">horalimite</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Horário-limite para coleta (HH:MM).</td></tr>
+          <tr><td><span class="p-name">peso</span></td><td><span class="p-type">string/number</span></td><td><span class="tag req">Sim</span></td><td>Peso total (Kg).</td></tr>
+          <tr><td><span class="p-name">qtdevol</span></td><td><span class="p-type">string/number</span></td><td><span class="tag req">Sim</span></td><td>Quantidade de volumes.</td></tr>
+          <tr><td><span class="p-name">observacao</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Não</span></td><td>Observações da coleta.</td></tr>
+          <tr><td><span class="p-name">cnpjdestinatario</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Não</span></td><td>CNPJ do destinatário.</td></tr>
+          <tr><td><span class="p-name">tpfrete</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Não</span></td><td><code>0</code> = CIF (C) · <code>1</code> = FOB (F). Padrão: FOB.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Regras de negócio (domínio VCS)</div>
+      <div class="info-card" style="border-color:rgba(245,158,11,.3);background:var(--amber-soft)">
+        <ul style="color:#e6d3ad">
+          <li>Coletas via API disponíveis apenas em <strong>Campo Grande/MS</strong>, <strong>Dourados/MS</strong> e <strong>São Paulo/SP</strong>.</li>
+          <li>Mercadorias <strong>acima de 100 Kg</strong> exigem agendamento direto com um atendente.</li>
+        </ul>
+      </div>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"dominio"</span>: <span class="s">"VCS"</span>,
+  <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>,
+  <span class="k">"solicitante"</span>: <span class="s">"MARIA SOUZA"</span>,
+  <span class="k">"cnpjremetente"</span>: <span class="s">"05418187000110"</span>,
+  <span class="k">"cepdestino"</span>: <span class="s">"01000001"</span>,
+  <span class="k">"datacoleta"</span>: <span class="s">"20/12/2026"</span>,
+  <span class="k">"horalimite"</span>: <span class="s">"17:00"</span>,
+  <span class="k">"peso"</span>: <span class="s">"45,5"</span>,
+  <span class="k">"qtdevol"</span>: <span class="n">3</span>,
+  <span class="k">"observacao"</span>: <span class="s">"RETIRAR NA PORTARIA"</span>,
+  <span class="k">"tpfrete"</span>: <span class="s">"1"</span>
+}</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"sucesso"</span>: <span class="n">true</span>,
+  <span class="k">"unidade"</span>: <span class="s">"VCS"</span>,
+  <span class="k">"coleta"</span>: <span class="s">"123456"</span>,
+  <span class="k">"mensagem"</span>: <span class="s">"Coleta VCS 123456 cadastrada com sucesso."</span>
+}</pre>
+      </div>
+    </section>
+
+    <!-- ============ RASTREAMENTO ============ -->
+    <section class="api" id="rastreamento">
+      <div class="api-head">
+        <h3>Rastreamento</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/rastreamento.php</span>
+      </div>
+      <p class="api-desc">Localiza o CT-e pela <strong>Nota Fiscal</strong> e retorna a <strong>última ocorrência informável ao cliente</strong> e a <strong>localização atual</strong>. Considera os últimos 3 meses e desconsidera CT-es cancelados.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ (remetente/destinatário/pagador) vinculado à NF.</td></tr>
+          <tr><td><span class="p-name">nf</span></td><td><span class="p-type">string/number</span></td><td><span class="tag req">Sim</span></td><td>Número da Nota Fiscal.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>, <span class="k">"nf"</span>: <span class="n">123456</span> }</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta (sucesso)</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"status"</span>: <span class="s">"ok"</span>,
+  <span class="k">"code"</span>: <span class="s">"success"</span>,
+  <span class="k">"message"</span>: <span class="s">"Conhecimento de Transporte encontrado!"</span>,
+  <span class="k">"data"</span>: {
+    <span class="k">"seq_ctrc"</span>: <span class="s">"987654"</span>,
+    <span class="k">"ultima_ocorrencia"</span>: <span class="s">"15/12/2026 08:30 ACV: 1 - DOCUMENTO EMITIDO"</span>,
+    <span class="k">"localizacao_atual"</span>: <span class="s">"ACV"</span>
+  }
+}</pre>
+      </div>
+
+      <div class="sec-title">Resposta de erro</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"status"</span>: <span class="s">"error"</span>,
+  <span class="k">"code"</span>: <span class="s">"not_found"</span>,
+  <span class="k">"message"</span>: <span class="s">"Desculpe! Não encontramos nenhuma NF 123456 com os parâmetros informados."</span>,
+  <span class="k">"data"</span>: <span class="n">null</span>
+}</pre>
+      </div>
+    </section>
+
+    <!-- ============ LISTA DE CT-ES ============ -->
+    <section class="api" id="lista_cte">
+      <div class="api-head">
+        <h3>Lista de CT-es</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/lista_cte.php</span>
+      </div>
+      <p class="api-desc">Lista os conhecimentos (CT-e/CTRC) vinculados a um cliente no <strong>último mês</strong>, conforme o papel do cliente (remetente, destinatário ou pagador). Útil quando o cliente não sabe o número da NF.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ do cliente.</td></tr>
+          <tr><td><span class="p-name">tp_cliente</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td><code>0</code> = Remetente · <code>1</code> = Destinatário · <code>2</code> = Pagador.</td></tr>
+          <tr><td><span class="p-name">selecionar</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Não</span></td><td>Filtro de seleção (padrão <code>T</code> = todos).</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"dominio"</span>: <span class="s">"ACV"</span>,
+  <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>,
+  <span class="k">"tp_cliente"</span>: <span class="s">"0"</span>,
+  <span class="k">"selecionar"</span>: <span class="s">"T"</span>
+}</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"message"</span>: <span class="s">"Seguem NFs encontradas para este CNPJ, no último mês...\n\nCTRC: 123456 (15/12/2026)\nRemetente: EMPRESA X\nDestinatário: EMPRESA Y\nCidade Entr.: SÃO PAULO\nNota Fiscal: *123456*\n\n"</span>
+}</pre>
+      </div>
+    </section>
+
+    <!-- ============ COMPROVANTE ============ -->
+    <section class="api" id="comprovante">
+      <div class="api-head">
+        <h3>Comprovante de entrega</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/comprovante.php</span>
+      </div>
+      <p class="api-desc">Localiza o CT-e pela NF e devolve a <strong>URL do comprovante de entrega</strong> (imagem JPG). Caso não exista imagem, retorna um comprovante padrão.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ vinculado à NF.</td></tr>
+          <tr><td><span class="p-name">nf</span></td><td><span class="p-type">string/number</span></td><td><span class="tag req">Sim</span></td><td>Número da Nota Fiscal.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>, <span class="k">"nf"</span>: <span class="n">123456</span> }</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"url"</span>: <span class="s">"https://sistema.webpresto.com.br/rel/ACVcomprovante987654.jpg"</span>,
+  <span class="k">"filename"</span>: <span class="s">"comprovante987654.jpg"</span>
+}</pre>
+      </div>
+    </section>
+
+    <!-- ============ FINANCEIRO ============ -->
+    <section class="api" id="financeiro">
+      <div class="api-head">
+        <h3>Financeiro</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/financeiro.php</span>
+      </div>
+      <p class="api-desc">Consulta as <strong>faturas pendentes</strong> de um CNPJ ou gera o <strong>PDF de uma fatura</strong> específica. O comportamento depende dos campos enviados.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Condicional</span></td><td>CNPJ do sacado. Envie com <code>fatura</code> vazio para <strong>listar</strong> faturas.</td></tr>
+          <tr><td><span class="p-name">fatura</span></td><td><span class="p-type">string/number</span></td><td><span class="tag opt">Condicional</span></td><td>Número da fatura. Quando informado, <strong>gera o PDF</strong> dessa fatura.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="info-card" style="margin:12px 0">
+        <p><strong>Regras:</strong> envie <code>cnpj</code> com <code>fatura</code> vazio para listar as faturas pendentes. Envie <code>fatura</code> preenchido para gerar e baixar o PDF daquela fatura.</p>
+      </div>
+
+      <div class="sec-title">Exemplo 1 — listar faturas</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>, <span class="k">"fatura"</span>: <span class="s">""</span> }</pre>
+      </div>
+      <div class="code">
+        <div class="code-top"><span>Resposta</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"message"</span>: <span class="s">"Financeiro\n\nHá 2 fatura(s) pendentes...\n\nFatura: 1001\nCobrança: Boleto\nValor: R$ 1.250,00\nVencimento: 20/12/2026\nStatus: Aberta\n\n"</span> }</pre>
+      </div>
+
+      <div class="sec-title">Exemplo 2 — gerar PDF da fatura</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>, <span class="k">"fatura"</span>: <span class="s">"1001"</span> }</pre>
+      </div>
+      <div class="code">
+        <div class="code-top"><span>Resposta</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"url"</span>: <span class="s">"https://sistema.webpresto.com.br/rel/ACVfatura_1001.pdf"</span>, <span class="k">"filename"</span>: <span class="s">"Fatura_1001.pdf"</span> }</pre>
+      </div>
+    </section>
+
+    <!-- ============ COTAÇÃO ============ -->
+    <section class="api" id="cotacao">
+      <div class="api-head">
+        <h3>Cotação de frete</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/cotacao.php</span>
+      </div>
+      <p class="api-desc">Realiza uma <strong>cotação de frete</strong> (simulação) no SSW. Se <code>seqcotacao</code> for informado, atua como <strong>edição</strong> de uma cotação existente. Retorna o número da cotação e o valor calculado.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ do pagador.</td></tr>
+          <tr><td><span class="p-name">contato</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Nome do contato.</td></tr>
+          <tr><td><span class="p-name">ddd</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>DDD do telefone.</td></tr>
+          <tr><td><span class="p-name">telefone</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Telefone do contato.</td></tr>
+          <tr><td><span class="p-name">tpfrete</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td><code>CIF</code> = por conta do remetente · <code>FOB</code> = por conta do destinatário.</td></tr>
+          <tr><td><span class="p-name">coletar</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Não</span></td><td>Indica coleta (<code>S</code>/<code>N</code>).</td></tr>
+          <tr><td><span class="p-name">ceporigem</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CEP de origem (8 dígitos).</td></tr>
+          <tr><td><span class="p-name">cepdestino</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CEP de destino (8 dígitos).</td></tr>
+          <tr><td><span class="p-name">cnpjremetente</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Não</span></td><td>CNPJ do remetente.</td></tr>
+          <tr><td><span class="p-name">cnpjdestinatario</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Não</span></td><td>CNPJ do destinatário.</td></tr>
+          <tr><td><span class="p-name">vlrmerc</span></td><td><span class="p-type">string/number</span></td><td><span class="tag req">Sim</span></td><td>Valor da mercadoria.</td></tr>
+          <tr><td><span class="p-name">qtdevol</span></td><td><span class="p-type">string/number</span></td><td><span class="tag req">Sim</span></td><td>Quantidade de volumes.</td></tr>
+          <tr><td><span class="p-name">pesoreal</span></td><td><span class="p-type">string/number</span></td><td><span class="tag req">Sim</span></td><td>Peso real (Kg).</td></tr>
+          <tr><td><span class="p-name">cubagem</span></td><td><span class="p-type">string/number</span></td><td><span class="tag opt">Não</span></td><td>Cubagem (m³).</td></tr>
+          <tr><td><span class="p-name">obs</span></td><td><span class="p-type">string</span></td><td><span class="tag opt">Não</span></td><td>Observações.</td></tr>
+          <tr><td><span class="p-name">seqcotacao</span></td><td><span class="p-type">number</span></td><td><span class="tag opt">Não</span></td><td>Informe para <strong>editar</strong> uma cotação existente.</td></tr>
+          <tr><td><span class="p-name">vlrfrete</span></td><td><span class="p-type">string/number</span></td><td><span class="tag opt">Não</span></td><td>Valor do frete (usado na edição).</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"dominio"</span>: <span class="s">"ACV"</span>,
+  <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>,
+  <span class="k">"contato"</span>: <span class="s">"JORGE"</span>,
+  <span class="k">"ddd"</span>: <span class="s">"67"</span>,
+  <span class="k">"telefone"</span>: <span class="s">"999999999"</span>,
+  <span class="k">"tpfrete"</span>: <span class="s">"CIF"</span>,
+  <span class="k">"coletar"</span>: <span class="s">"S"</span>,
+  <span class="k">"ceporigem"</span>: <span class="s">"79002000"</span>,
+  <span class="k">"cepdestino"</span>: <span class="s">"01000001"</span>,
+  <span class="k">"vlrmerc"</span>: <span class="s">"1500,00"</span>,
+  <span class="k">"qtdevol"</span>: <span class="n">5</span>,
+  <span class="k">"pesoreal"</span>: <span class="s">"50,000"</span>,
+  <span class="k">"cubagem"</span>: <span class="s">"0,5000"</span>,
+  <span class="k">"obs"</span>: <span class="s">"COTACAO VIA API"</span>
+}</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{
+  <span class="k">"message"</span>: <span class="s">"Cotação realizada com sucesso!\nAnote o número da cotação: *1774419*\nValor: *187,46*\n\nO prazo de entrega é de 2 dias úteis após a coleta.\n\nCaso deseje contratar o frete, peça para falar com um atendente."</span>
+}</pre>
+      </div>
+    </section>
+
+    <!-- ============ COTAÇÃO ALIAS ============ -->
+    <section class="api" id="cotrata_cotacao">
+      <div class="api-head">
+        <h3>Cotação (alias)</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/cotrata_cotacao.php</span>
+      </div>
+      <p class="api-desc">Endpoint <strong>idêntico</strong> ao <a href="#cotacao" style="color:var(--green-2)">/cotacao.php</a> (mesmos parâmetros e mesma resposta). Mantido por compatibilidade. Recomenda-se utilizar o <code>/cotacao.php</code>.</p>
+    </section>
+
+    <!-- ============ CONTRATAR COTAÇÃO ============ -->
+    <section class="api" id="contrata_cotacao">
+      <div class="api-head">
+        <h3>Contratar cotação</h3>
+        <span class="method">POST</span>
+        <span class="endpoint">/contrata_cotacao.php</span>
+      </div>
+      <p class="api-desc">Efetiva (contrata) uma <strong>cotação já existente</strong> no SSW, usando o número da cotação e o CNPJ do pagador. Os dados do pagador (nome, IE, endereço, cidade) são obtidos automaticamente a partir do CNPJ.</p>
+
+      <div class="sec-title">Parâmetros</div>
+      <table>
+        <thead><tr><th>Campo</th><th>Tipo</th><th>Obrig.</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td><span class="p-name">dominio</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>Sigla do domínio (3 letras).</td></tr>
+          <tr><td><span class="p-name">cnpj</span></td><td><span class="p-type">string</span></td><td><span class="tag req">Sim</span></td><td>CNPJ do pagador.</td></tr>
+          <tr><td><span class="p-name">seqcotacao</span></td><td><span class="p-type">number</span></td><td><span class="tag req">Sim</span></td><td>Número da cotação a ser contratada.</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-title">Exemplo — requisição</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"dominio"</span>: <span class="s">"ACV"</span>, <span class="k">"cnpj"</span>: <span class="s">"05418187000110"</span>, <span class="k">"seqcotacao"</span>: <span class="n">1774419</span> }</pre>
+      </div>
+
+      <div class="sec-title">Exemplo — resposta</div>
+      <div class="code">
+        <div class="code-top"><span>JSON</span><button class="copy">Copiar</button></div>
+<pre>{ <span class="k">"message"</span>: <span class="s">"Cotação 1774419 contratada com sucesso."</span> }</pre>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  Sistema Presto — Documentação das APIs de integração com o SSW · Todas as chamadas recebem parâmetros em JSON ·
+  Em caso de dúvidas sobre o <strong>domínio</strong> e credenciais, contate a equipe Presto.
+</footer>
+
+<script>
+  // ---- Botões de copiar ----
+  document.querySelectorAll('.copy').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var pre = btn.closest('.code').querySelector('pre');
+      var text = pre.innerText;
+      navigator.clipboard.writeText(text).then(function(){
+        btn.textContent = 'Copiado!';
+        btn.classList.add('done');
+        setTimeout(function(){ btn.textContent = 'Copiar'; btn.classList.remove('done'); }, 1600);
+      });
+    });
+  });
+
+  // ---- Destaque do item ativo na navegação ----
+  var links = Array.prototype.slice.call(document.querySelectorAll('.side a'));
+  var sections = links.map(function(a){ return document.querySelector(a.getAttribute('href')); });
+  function onScroll(){
+    var pos = window.scrollY + 120;
+    var idx = 0;
+    for (var i = 0; i < sections.length; i++){
+      if (sections[i] && sections[i].offsetTop <= pos) idx = i;
+    }
+    links.forEach(function(l){ l.classList.remove('active'); });
+    if (links[idx]) links[idx].classList.add('active');
+  }
+  window.addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+</script>
+
+</body>
+</html>
